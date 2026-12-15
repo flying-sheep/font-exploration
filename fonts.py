@@ -212,7 +212,9 @@ def match(sans: dict[str, float], font: TTFont, axes: dict[str, float] = {}) -> 
 
 
 def gaps(cov: dict[str, list[float]], s: str, m: str) -> str:
-    return " ".join(f"{cs[:3]} {min(a, b):.0f}" for cs, a, b in zip(CHARSETS, cov[s], cov[m]) if min(a, b) < 90)
+    """Charsets the pair covers < 90 %: “no X” if absent, else “X n%”."""
+    worst = {cs: min(a, b) for cs, a, b in zip(CHARSETS, cov[s], cov[m])}
+    return ", ".join(f"no {cs}" if p == 0 else f"{cs} {p:.0f}%" for cs, p in worst.items() if p < 90)
 
 
 def match_table(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, list[float]]):
@@ -305,7 +307,7 @@ def main():
     print(f"\n## Top {TOP} pairs (sans at {SANS_WGHT})\n")
     print("Mono scaled (size ×) to equal x-height, wght chosen to equal stem (`stem` ≠ 0 means the wght axis ran out);")
     print("other columns are the remaining relative deviation. `adv` = avg lowercase advance (wider mono is normal).")
-    print("`gaps` = charsets below 90 % in the weaker font of the pair. Sorted by |cap|+|asc|+|desc|+|stem|.\n")
+    print("`gaps` = charsets below 90 % coverage in the weaker font of the pair (empty: all ≥ 90 %). Sorted by |cap|+|asc|+|desc|+|stem|.\n")
     match_table(rows[:TOP], cov)
 
     print("\n## Best 3 monos per sans\n")
