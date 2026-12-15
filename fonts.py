@@ -266,7 +266,7 @@ body {{ max-width: 52rem; margin: 2rem auto; padding: 0 1rem; font-size: 18px; l
 section {{ border-top: 1px solid #ccc; padding: 1rem 0; }}
 h2 {{ font-size: 1.2em; margin: 0; }}
 .meta {{ font-family: system-ui; font-size: 0.75em; color: #555; margin: 0; }}
-pre {{ background: #f4f4f4; padding: 0.5em; overflow-x: auto; }}
+pre {{ background: light-dark(#f4f4f4, #0b0b0b); padding: 0.5em; overflow-x: auto; }}
 </style></head><body>
 <h1 style="font-family: system-ui">Top {len(rows)} sans + mono pairs</h1>
 <p style="font-family: system-ui">Sans at wght {SANS_WGHT}; mono scaled to equal x-height and weighted to equal stem width.
