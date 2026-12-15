@@ -255,7 +255,11 @@ def write_html(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, lis
   <p style="{mono}">{INTL}</p>
 </section>""")
     out.write_text(f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Sans + mono pairs</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark light">
+<title>Sans + mono pairs</title>
 <style>
 {faces}
 body {{ max-width: 52rem; margin: 2rem auto; padding: 0 1rem; font-size: 18px; line-height: 1.5; }}
