@@ -91,6 +91,9 @@ SANSES = {
 LOCATIONS = {"Recursive Sans": {"MONO": 0}, "Recursive Mono": {"MONO": 1}}
 SELF_PAIRS = {"Recursive Sans": "Recursive Mono"}
 EXTRA = {n: gf("recursive/Recursive[CASL,CRSV,MONO,slnt,wght].ttf") for n in LOCATIONS}
+# HTML fallback: draws every char as a .notdef box, so missing glyphs are obvious
+NOTDEF = "Adobe NotDef"
+NOTDEF_SRC = (f"{RAW}/adobe-fonts/adobe-notdef/HEAD/AND-Regular.ttf", None)
 TOP = 40  # pairs shown in the overall ranking
 
 CHARSETS = {
@@ -239,16 +242,16 @@ def fvs(name: str, wght: float) -> str:
 
 def write_html(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, list[float]], paths: dict[str, Path]):
     out = Path(__file__).parent / "pairs.html"
-    used = dict.fromkeys(n for s, m, _ in rows for n in (s, m))
+    used = dict.fromkeys([*(n for s, m, _ in rows for n in (s, m)), NOTDEF])
     faces = "\n".join(
         f'@font-face {{ font-family: "{n}"; src: url("{urllib.parse.quote(paths[n].relative_to(out.parent).as_posix())}"); }}' for n in used
     )
     cards = []
     for i, (s, m, r) in enumerate(rows, 1):
-        mono = f"font-family: '{m}'; font-size: {r['scale']:.3f}em; font-variation-settings: {fvs(m, r['wght'])};"
+        mono = f"font-family: '{m}', '{NOTDEF}'; font-size: {r['scale']:.3f}em; font-variation-settings: {fvs(m, r['wght'])};"
         stats = ", ".join(f"{k} {r[k]:+.1%}" for k in ("cap", "asc", "desc", "adv"))
         cards.append(f"""
-<section style="font-family: '{s}'; font-variation-settings: {fvs(s, SANS_WGHT)};">
+<section style="font-family: '{s}', '{NOTDEF}'; font-variation-settings: {fvs(s, SANS_WGHT)};">
   <h2>{i}. {html.escape(s)} + {html.escape(m)}</h2>
   <p class="meta">mono: size × {r['scale']:.3f}, wght {r['wght']:.0f} · {stats} · gaps: {gaps(cov, s, m) or "none"}</p>
   <p>{SAMPLE.replace("<code>", f'<code style="{mono}">')}</p>
@@ -272,7 +275,7 @@ pre {{ background: light-dark(#f4f4f4, #0b0b0b); padding: 0.5em; overflow-x: aut
 </style></head><body>
 <h1 style="font-family: system-ui">Top {len(rows)} sans + mono pairs</h1>
 <p style="font-family: system-ui">Sans at wght {SANS_WGHT}; mono scaled to equal x-height and weighted to equal stem width.
-Missing glyphs fall back to the browser’s default font.</p>
+Missing glyphs show as empty boxes (Adobe NotDef fallback).</p>
 {"".join(cards)}
 </body></html>
 """)
@@ -313,7 +316,7 @@ def main():
     print("\n## Best 3 monos per sans\n")
     match_table([r for s in dict.fromkeys(s for s, *_ in rows) for r in [r for r in rows if r[0] == s][:3]], cov)
 
-    write_html(rows[:TOP], cov, paths)
+    write_html(rows[:TOP], cov, paths | {NOTDEF: fetch(*NOTDEF_SRC)})
 
 
 if __name__ == "__main__":
