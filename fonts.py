@@ -16,7 +16,9 @@ import sys
 import urllib.parse
 import urllib.request
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 
 from fontTools.pens.basePen import BasePen
 from fontTools.pens.boundsPen import BoundsPen
@@ -47,15 +49,6 @@ MONOS = {
         for n in ["Neon", "Argon", "Xenon", "Radon", "Krypton"]
     },
     # additional variable monos
-    "Geist Mono": gf("geistmono/GeistMono[wght].ttf"),
-    "Source Code Pro": gf("sourcecodepro/SourceCodePro[wght].ttf"),
-    "Roboto Mono": gf("robotomono/RobotoMono[wght].ttf"),
-    "Red Hat Mono": gf("redhatmono/RedHatMono[wght].ttf"),
-    "Noto Sans Mono": gf("notosansmono/NotoSansMono[wdth,wght].ttf"),
-    "Spline Sans Mono": gf("splinesansmono/SplineSansMono[wght].ttf"),
-    "Google Sans Code": gf("googlesanscode/GoogleSansCode[wght].ttf"),
-    "Ubuntu Sans Mono": (f"{RAW}/canonical/Ubuntu-Sans-Mono-fonts/HEAD/fonts/variable/UbuntuSansMono%5Bwght%5D.ttf", None),
-    "Mona Sans Mono": (f"{RAW}/github/mona-sans/HEAD/fonts/variable/MonaSansMonoVF%5Bwght%5D.ttf", None),
     "Cascadia Code": gf("cascadiacode/CascadiaCode[wght].ttf"),
     "Intel One Mono": gf("intelonemono/IntelOneMono[wght].ttf"),
     "Martian Mono": gf("martianmono/MartianMono[wdth,wght].ttf"),
@@ -76,7 +69,11 @@ SANSES = {
     "Golos Text": gf("golostext/GolosText[wght].ttf"),
     "Manrope": gf("manrope/Manrope[wght].ttf"),
     "Libre Franklin": gf("librefranklin/LibreFranklin[wght].ttf"),
-    # sans halves of sans + mono superfamilies
+}
+# sans + mono designed together: shown only paired with each other, not in the cross comparison
+UBUNTU, MONA = f"{RAW}/canonical/Ubuntu-Sans", f"{RAW}/github/mona-sans/HEAD/fonts/variable"
+RECURSIVE = gf("recursive/Recursive[CASL,CRSV,MONO,slnt,wght].ttf")
+FAMILY_SANSES = {
     "Geist": gf("geist/Geist[wght].ttf"),
     "Source Sans 3": gf("sourcesans3/SourceSans3[wght].ttf"),
     "Roboto": gf("roboto/Roboto[wdth,wght].ttf"),
@@ -84,13 +81,25 @@ SANSES = {
     "Noto Sans": gf("notosans/NotoSans[wdth,wght].ttf"),
     "Spline Sans": gf("splinesans/SplineSans[wght].ttf"),
     "Google Sans": gf("googlesans/GoogleSans[GRAD,opsz,wght].ttf"),
-    "Ubuntu Sans": (f"{RAW}/canonical/Ubuntu-Sans-fonts/HEAD/fonts/variable/UbuntuSans%5Bwdth,wght%5D.ttf", None),
-    "Mona Sans": (f"{RAW}/github/mona-sans/HEAD/fonts/variable/MonaSansVF%5Bwdth,opsz,wght%5D.ttf", None),
+    "Ubuntu Sans": (f"{UBUNTU}-fonts/HEAD/fonts/variable/UbuntuSans%5Bwdth,wght%5D.ttf", None),
+    "Mona Sans": (f"{MONA}/MonaSansVF%5Bwdth,opsz,wght%5D.ttf", None),
+    "Recursive Sans": RECURSIVE,
 }
-# one file, sans and mono picked by axis; paired only with each other
+FAMILY_MONOS = {
+    "Geist Mono": gf("geistmono/GeistMono[wght].ttf"),
+    "Source Code Pro": gf("sourcecodepro/SourceCodePro[wght].ttf"),
+    "Roboto Mono": gf("robotomono/RobotoMono[wght].ttf"),
+    "Red Hat Mono": gf("redhatmono/RedHatMono[wght].ttf"),
+    "Noto Sans Mono": gf("notosansmono/NotoSansMono[wdth,wght].ttf"),
+    "Spline Sans Mono": gf("splinesansmono/SplineSansMono[wght].ttf"),
+    "Google Sans Code": gf("googlesanscode/GoogleSansCode[wght].ttf"),
+    "Ubuntu Sans Mono": (f"{UBUNTU}-Mono-fonts/HEAD/fonts/variable/UbuntuSansMono%5Bwght%5D.ttf", None),
+    "Mona Sans Mono": (f"{MONA}/MonaSansMonoVF%5Bwght%5D.ttf", None),
+    "Recursive Mono": RECURSIVE,
+}
+FAMILIES = dict(zip(FAMILY_SANSES, FAMILY_MONOS))
+# same file, sans or mono picked by axis
 LOCATIONS = {"Recursive Sans": {"MONO": 0}, "Recursive Mono": {"MONO": 1}}
-SELF_PAIRS = {"Recursive Sans": "Recursive Mono"}
-EXTRA = {n: gf("recursive/Recursive[CASL,CRSV,MONO,slnt,wght].ttf") for n in LOCATIONS}
 # HTML fallback: draws every char as a .notdef box, so missing glyphs are obvious
 NOTDEF = "Adobe NotDef"
 NOTDEF_SRC = (f"{RAW}/adobe-fonts/adobe-notdef/HEAD/AND-Regular.ttf", None)
@@ -167,9 +176,12 @@ class Crossings(BasePen):
     _endPath = _closePath
 
 
-def measure(font: TTFont, wght: float, axes: dict[str, float] = {}) -> dict[str, float]:
+NO_AXES: Mapping[str, float] = MappingProxyType({})
+
+
+def measure(font: TTFont, wght: float, axes: Mapping[str, float] = NO_AXES) -> dict[str, float]:
     """Vertical metrics and lowercase stem as fractions of the em, at a wght (+ other axes) location."""
-    loc = {a.axisTag: a.defaultValue for a in font["fvar"].axes} | axes | {"wght": wght}
+    loc = {a.axisTag: a.defaultValue for a in font["fvar"].axes} | dict(axes) | {"wght": wght}
     gs = font.getGlyphSet(location=loc)
     cmap = font.getBestCmap()
     upm = font["head"].unitsPerEm
@@ -191,7 +203,7 @@ def measure(font: TTFont, wght: float, axes: dict[str, float] = {}) -> dict[str,
     return m
 
 
-def match(sans: dict[str, float], font: TTFont, axes: dict[str, float] = {}) -> dict[str, float]:
+def match(sans: dict[str, float], font: TTFont, axes: Mapping[str, float] = NO_AXES) -> dict[str, float]:
     """Find mono scale and wght so x-height and stem match the sans."""
     lo, hi = next((a.minValue, a.maxValue) for a in font["fvar"].axes if a.axisTag == "wght")
     # stem/x-height is scale-free; x-height itself can change with wght (e.g. Monaspace)
@@ -240,25 +252,22 @@ def fvs(name: str, wght: float) -> str:
     return ", ".join(f"'{k}' {v:.0f}" for k, v in (LOCATIONS.get(name, {}) | {"wght": wght}).items())
 
 
-def write_html(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, list[float]], paths: dict[str, Path]):
+def write_html(
+    sections: dict[str, list[tuple[str, str, dict[str, float]]]], cov: dict[str, list[float]], paths: dict[str, Path]
+):
     out = Path(__file__).parent / "pairs.html"
-    used = dict.fromkeys([*(n for s, m, _ in rows for n in (s, m)), NOTDEF])
+    used = dict.fromkeys([*(n for rows in sections.values() for s, m, _ in rows for n in (s, m)), NOTDEF])
     faces = "\n".join(
         f'@font-face {{ font-family: "{n}"; src: url("{urllib.parse.quote(paths[n].relative_to(out.parent).as_posix())}"); }}' for n in used
     )
-    cards = []
-    for i, (s, m, r) in enumerate(rows, 1):
-        mono = f"font-family: '{m}', '{NOTDEF}'; font-size: {r['scale']:.3f}em; font-variation-settings: {fvs(m, r['wght'])};"
-        stats = ", ".join(f"{k} {r[k]:+.1%}" for k in ("cap", "asc", "desc", "adv"))
-        cards.append(f"""
-<section style="font-family: '{s}', '{NOTDEF}'; font-variation-settings: {fvs(s, SANS_WGHT)};">
-  <h2>{i}. {html.escape(s)} + {html.escape(m)}</h2>
-  <p class="meta">mono: size × {r['scale']:.3f}, wght {r['wght']:.0f} · {stats} · gaps: {gaps(cov, s, m) or "none"}</p>
-  <p>{SAMPLE.replace("<code>", f'<code style="{mono}">')}</p>
-  <pre style="{mono}">{html.escape(CODE)}</pre>
-  <p>{INTL}</p>
-  <p style="{mono}">{INTL}</p>
-</section>""")
+    cards, nav = [], []
+    for j, (title, rows) in enumerate(sections.items()):
+        cards.append(f'\n<h2 id="g{j}" style="font-family: system-ui">{html.escape(title)}</h2>')
+        nav.append(f'<a class="group" href="#g{j}">{html.escape(title)}</a>')
+        for i, (s, m, r) in enumerate(rows, 1):
+            cards.append(card(f"g{j}-{i}", i, s, m, r, cov))
+            label = f"{html.escape(s)} + {html.escape(m)}"
+            nav.append(f'<a href="#g{j}-{i}" title="{label}">{i}. {label}</a>')
     out.write_text(f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -267,13 +276,20 @@ def write_html(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, lis
 <title>Sans + mono pairs</title>
 <style>
 {faces}
-body {{ max-width: 52rem; margin: 2rem auto; padding: 0 1rem; font-size: 18px; line-height: 1.5; }}
+body {{ max-width: 52rem; margin: 2rem auto 2rem max(15rem, calc(50vw - 26rem)); padding: 0 1rem; font-size: 18px; line-height: 1.5; }}
+nav {{ position: fixed; inset: 0 auto 0 0; width: 13rem; overflow-y: auto; padding: 1rem 0.5rem;
+  font: 12px/1.4 system-ui; border-right: 1px solid #ccc; }}
+nav a {{ display: block; padding: 0.1rem 0.3rem; color: inherit; text-decoration: none; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }}
+nav a:hover {{ background: light-dark(#eee, #222); }}
+nav a.group {{ font-weight: bold; margin-top: 0.8rem; }}
 section {{ border-top: 1px solid #ccc; padding: 1rem 0; }}
-h2 {{ font-size: 1.2em; margin: 0; }}
+h3 {{ font-size: 1.2em; margin: 0; }}
 .meta {{ font-family: system-ui; font-size: 0.75em; color: #555; margin: 0; }}
 pre {{ background: light-dark(#f4f4f4, #0b0b0b); padding: 0.5em; overflow-x: auto; }}
 </style></head><body>
-<h1 style="font-family: system-ui">Top {len(rows)} sans + mono pairs</h1>
+<nav>{"".join(nav)}</nav>
+<h1 style="font-family: system-ui">Sans + mono pairs</h1>
 <p style="font-family: system-ui">Sans at wght {SANS_WGHT}; mono scaled to equal x-height and weighted to equal stem width.
 Missing glyphs show as empty boxes (Adobe NotDef fallback).</p>
 {"".join(cards)}
@@ -282,8 +298,22 @@ Missing glyphs show as empty boxes (Adobe NotDef fallback).</p>
     print(f"\nwrote {out}", file=sys.stderr)
 
 
+def card(id_: str, i: int, s: str, m: str, r: dict[str, float], cov: dict[str, list[float]]) -> str:
+    mono = f"font-family: '{m}', '{NOTDEF}'; font-size: {r['scale']:.3f}em; font-variation-settings: {fvs(m, r['wght'])};"
+    stats = ", ".join(f"{k} {r[k]:+.1%}" for k in ("cap", "asc", "desc", "adv"))
+    return f"""
+<section id="{id_}" style="font-family: '{s}', '{NOTDEF}'; font-variation-settings: {fvs(s, SANS_WGHT)};">
+  <h3>{i}. {html.escape(s)} + {html.escape(m)}</h3>
+  <p class="meta">mono: size × {r['scale']:.3f}, wght {r['wght']:.0f} · {stats} · gaps: {gaps(cov, s, m) or "none"}</p>
+  <p>{SAMPLE.replace("<code>", f'<code style="{mono}">')}</p>
+  <pre style="{mono}">{html.escape(CODE)}</pre>
+  <p>{INTL}</p>
+  <p style="{mono}">{INTL}</p>
+</section>"""
+
+
 def main():
-    paths = {name: fetch(*src) for name, src in (SANSES | MONOS | EXTRA).items()}
+    paths = {name: fetch(*src) for name, src in (SANSES | MONOS | FAMILY_SANSES | FAMILY_MONOS).items()}
     fonts = {name: TTFont(p) for name, p in paths.items()}
 
     print("## Unicode coverage (% of chars in cmap; missing listed if ≤ 10)\n")
@@ -303,9 +333,14 @@ def main():
     for s in SANSES:
         sans = measure(fonts[s], SANS_WGHT)
         rows += [(s, m, match(sans, fonts[m])) for m in MONOS]
-    for s, m in SELF_PAIRS.items():
-        rows.append((s, m, match(measure(fonts[s], SANS_WGHT, LOCATIONS[s]), fonts[m], LOCATIONS[m])))
     rows.sort(key=lambda r: r[2]["score"])
+    family_rows = sorted(
+        (
+            (s, m, match(measure(fonts[s], SANS_WGHT, LOCATIONS.get(s, {})), fonts[m], LOCATIONS.get(m, {})))
+            for s, m in FAMILIES.items()
+        ),
+        key=lambda r: r[2]["score"],
+    )
 
     print(f"\n## Top {TOP} pairs (sans at {SANS_WGHT})\n")
     print("Mono scaled (size ×) to equal x-height, wght chosen to equal stem (`stem` ≠ 0 means the wght axis ran out);")
@@ -316,7 +351,14 @@ def main():
     print("\n## Best 3 monos per sans\n")
     match_table([r for s in dict.fromkeys(s for s, *_ in rows) for r in [r for r in rows if r[0] == s][:3]], cov)
 
-    write_html(rows[:TOP], cov, paths | {NOTDEF: fetch(*NOTDEF_SRC)})
+    print("\n## Sans + mono families (designed together, not in the comparison above)\n")
+    match_table(family_rows, cov)
+
+    write_html(
+        {f"Top {TOP} pairs": rows[:TOP], "Sans + mono families": family_rows},
+        cov,
+        paths | {NOTDEF: fetch(*NOTDEF_SRC)},
+    )
 
 
 if __name__ == "__main__":

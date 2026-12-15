@@ -3,16 +3,16 @@
 `./fonts.py` (needs [uv](https://docs.astral.sh/uv/)) downloads variable fonts into `.cache/`, then prints:
 
 - Unicode coverage per font (Turkish, Nordic, Polish, Cyrillic, Vietnamese, Greek, math symbols)
-- every sans × mono pair, with the sans at 400: font-size factor for the mono so x-heights match,
+- every standalone sans × standalone mono pair, with the sans at 400: font-size factor for the mono so x-heights match,
   `wght` so stem widths match, the remaining cap height / ascender / descender / advance deviation,
   and the charsets the pair falls short on. Shown as the overall top 40 and the best 3 monos per sans.
+- the same numbers for sans + mono families designed together (Geist, Source, Roboto, Red Hat, Noto, Spline,
+  Google Sans, Ubuntu, Mona, Recursive). These are only paired within their family, not in the comparison above.
+  Recursive is one file whose `MONO` axis switches between sans and mono.
 
-It also writes `pairs.html`, a specimen of the top 40 pairs (prose with inline code, a code block, a multilingual line)
-rendered with the cached fonts at the matched size and weight. Open it from this directory, it loads fonts from `.cache/`.
-
-The sans list covers sans + mono superfamilies (Geist, Source, Roboto, Red Hat, Noto, Spline, Google Sans, Ubuntu, Mona)
-and popular standalone variable sans (Inter, IBM Plex Sans, Public Sans, Figtree, Atkinson Hyperlegible Next, …).
-Recursive is one file whose `MONO` axis switches between sans and mono, so it only appears paired with itself.
+It also writes `pairs.html`, a specimen of the top 40 pairs and the families (prose with inline code, a code block,
+a multilingual line) rendered with the cached fonts at the matched size and weight; missing glyphs show as boxes.
+Open it from this directory, it loads fonts from `.cache/`.
 
 ## Considered but not variable
 
