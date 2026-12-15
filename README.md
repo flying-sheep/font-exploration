@@ -12,6 +12,7 @@ rendered with the cached fonts at the matched size and weight. Open it from this
 
 The sans list covers sans + mono superfamilies (Geist, Source, Roboto, Red Hat, Noto, Spline, Google Sans, Ubuntu, Mona)
 and popular standalone variable sans (Inter, IBM Plex Sans, Public Sans, Figtree, Atkinson Hyperlegible Next, …).
+Recursive is one file whose `MONO` axis switches between sans and mono, so it only appears paired with itself.
 
 ## Considered but not variable
 
@@ -23,4 +24,3 @@ and popular standalone variable sans (Inter, IBM Plex Sans, Public Sans, Figtree
 - **Agave**: release 39 ships only Regular/Bold, <https://b.agaric.net/page/agave>
 - **IBM Plex Mono**: static only (IBM Plex Sans is variable, the mono isn’t)
 - **DM Mono / Space Mono / Fira Mono**: static only
-- **Recursive**: variable, but mono-ness is a `MONO` axis of one family; not modelled by the script

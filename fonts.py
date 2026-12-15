@@ -87,6 +87,10 @@ SANSES = {
     "Ubuntu Sans": (f"{RAW}/canonical/Ubuntu-Sans-fonts/HEAD/fonts/variable/UbuntuSans%5Bwdth,wght%5D.ttf", None),
     "Mona Sans": (f"{RAW}/github/mona-sans/HEAD/fonts/variable/MonaSansVF%5Bwdth,opsz,wght%5D.ttf", None),
 }
+# one file, sans and mono picked by axis; paired only with each other
+LOCATIONS = {"Recursive Sans": {"MONO": 0}, "Recursive Mono": {"MONO": 1}}
+SELF_PAIRS = {"Recursive Sans": "Recursive Mono"}
+EXTRA = {n: gf("recursive/Recursive[CASL,CRSV,MONO,slnt,wght].ttf") for n in LOCATIONS}
 TOP = 40  # pairs shown in the overall ranking
 
 CHARSETS = {
@@ -160,9 +164,9 @@ class Crossings(BasePen):
     _endPath = _closePath
 
 
-def measure(font: TTFont, wght: float) -> dict[str, float]:
-    """Vertical metrics and lowercase stem as fractions of the em, at a wght location."""
-    loc = {a.axisTag: a.defaultValue for a in font["fvar"].axes} | {"wght": wght}
+def measure(font: TTFont, wght: float, axes: dict[str, float] = {}) -> dict[str, float]:
+    """Vertical metrics and lowercase stem as fractions of the em, at a wght (+ other axes) location."""
+    loc = {a.axisTag: a.defaultValue for a in font["fvar"].axes} | axes | {"wght": wght}
     gs = font.getGlyphSet(location=loc)
     cmap = font.getBestCmap()
     upm = font["head"].unitsPerEm
@@ -184,14 +188,14 @@ def measure(font: TTFont, wght: float) -> dict[str, float]:
     return m
 
 
-def match(sans: dict[str, float], font: TTFont) -> dict[str, float]:
+def match(sans: dict[str, float], font: TTFont, axes: dict[str, float] = {}) -> dict[str, float]:
     """Find mono scale and wght so x-height and stem match the sans."""
     lo, hi = next((a.minValue, a.maxValue) for a in font["fvar"].axes if a.axisTag == "wght")
     # stem/x-height is scale-free; x-height itself can change with wght (e.g. Monaspace)
     target = sans["stem"] / sans["xh"]
 
     def ratio(w):
-        m = measure(font, w)
+        m = measure(font, w, axes)
         return m["stem"] / m["xh"]
 
     if (clamped := ratio(lo) > target) or ratio(hi) < target:
@@ -201,7 +205,7 @@ def match(sans: dict[str, float], font: TTFont) -> dict[str, float]:
         for _ in range(20):  # stem grows monotonically with wght
             w = (a + b) / 2
             a, b = (w, b) if ratio(w) < target else (a, w)
-    m = measure(font, w)
+    m = measure(font, w, axes)
     scale = sans["xh"] / m["xh"]
     diffs = {k: m[k] * scale / sans[k] - 1 for k in ("cap", "asc", "desc", "stem", "adv")}
     return dict(scale=scale, wght=w, **diffs, score=sum(abs(diffs[k]) for k in ("cap", "asc", "desc", "stem")))
@@ -227,6 +231,10 @@ CODE = 'def f(x: int = 0) -> dict[str, list[float]]:\n    return {"Ωμέγα": 
 INTL = "Ağrı Dağı · Ærø Øresund Þingvellir · Łódź źdźbło · Съешь же ещё · Tiếng Việt · αβγ ∑∫√∞ ≤≥≠"
 
 
+def fvs(name: str, wght: float) -> str:
+    return ", ".join(f"'{k}' {v:.0f}" for k, v in (LOCATIONS.get(name, {}) | {"wght": wght}).items())
+
+
 def write_html(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, list[float]], paths: dict[str, Path]):
     out = Path(__file__).parent / "pairs.html"
     used = dict.fromkeys(n for s, m, _ in rows for n in (s, m))
@@ -235,10 +243,10 @@ def write_html(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, lis
     )
     cards = []
     for i, (s, m, r) in enumerate(rows, 1):
-        mono = f"font-family: '{m}'; font-size: {r['scale']:.3f}em; font-variation-settings: 'wght' {r['wght']:.0f};"
+        mono = f"font-family: '{m}'; font-size: {r['scale']:.3f}em; font-variation-settings: {fvs(m, r['wght'])};"
         stats = ", ".join(f"{k} {r[k]:+.1%}" for k in ("cap", "asc", "desc", "adv"))
         cards.append(f"""
-<section style="font-family: '{s}'; font-variation-settings: 'wght' {SANS_WGHT};">
+<section style="font-family: '{s}'; font-variation-settings: {fvs(s, SANS_WGHT)};">
   <h2>{i}. {html.escape(s)} + {html.escape(m)}</h2>
   <p class="meta">mono: size × {r['scale']:.3f}, wght {r['wght']:.0f} · {stats} · gaps: {gaps(cov, s, m) or "none"}</p>
   <p>{SAMPLE.replace("<code>", f'<code style="{mono}">')}</p>
@@ -266,7 +274,7 @@ Missing glyphs fall back to the browser’s default font.</p>
 
 
 def main():
-    paths = {name: fetch(*src) for name, src in (SANSES | MONOS).items()}
+    paths = {name: fetch(*src) for name, src in (SANSES | MONOS | EXTRA).items()}
     fonts = {name: TTFont(p) for name, p in paths.items()}
 
     print("## Unicode coverage (% of chars in cmap; missing listed if ≤ 10)\n")
@@ -286,6 +294,8 @@ def main():
     for s in SANSES:
         sans = measure(fonts[s], SANS_WGHT)
         rows += [(s, m, match(sans, fonts[m])) for m in MONOS]
+    for s, m in SELF_PAIRS.items():
+        rows.append((s, m, match(measure(fonts[s], SANS_WGHT, LOCATIONS[s]), fonts[m], LOCATIONS[m])))
     rows.sort(key=lambda r: r[2]["score"])
 
     print(f"\n## Top {TOP} pairs (sans at {SANS_WGHT})\n")
