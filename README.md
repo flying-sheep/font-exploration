@@ -25,8 +25,10 @@ has good Unicode support, and has some character.
   Recursive and Sono are one file each whose `MONO` axis switches between sans and mono.
 
 It also writes `index.html`, a specimen of the top 40 pairs and the families (prose with inline code, a code block,
-a multilingual line) rendered with the cached fonts at the matched weight, sized by CSS `font-size-adjust`. That reads x-heights from the fonts’ metadata (OS/2 `sxHeight`), which is off by up to 7 % in some fonts,
-so the specimen uses copies (`.cache/*-xh.ttf`) set to the drawn “x” at weight 400; fonts off by ≥ 1 % are marked <sup>xh</sup>; missing glyphs show as boxes.
+a multilingual line) rendered with the cached fonts at the matched weight, sized by CSS `font-size-adjust`. Browsers (checked: Firefox, Chromium on Linux) take the x-height from the fonts’ metadata, OS/2 `sxHeight` plus the MVAR `xhgt` delta for the weight.
+In some fonts that’s off by up to 7 % (usually it’s only right at a light default weight), so the specimen uses copies (`.cache/*-xh.ttf`)
+whose `sxHeight` + MVAR follow the drawn x-height (median of x z v w) along `wght`; fonts off by ≥ 1 % at weight 400 are marked <sup>xh</sup>.
+Missing glyphs show as boxes.
 The fonts it uses are copied to `static/`, so `index.html` + `static/` is the whole site.
 
 ## Considered but not variable

@@ -11,8 +11,10 @@ searched for the value whose (scaled) stem width equals the sans' stem at SANS_W
 Remaining mismatch is in the other vertical proportions (cap height, ascender, descender).
 """
 import io
+import math
 import re
 import shutil
+import statistics
 import sys
 import urllib.parse
 import urllib.request
@@ -25,7 +27,16 @@ from typing import cast
 import jinja2
 from fontTools.pens.basePen import BasePen
 from fontTools.pens.boundsPen import BoundsPen
-from fontTools.ttLib import TTFont
+from fontTools.ttLib import TTFont, newTable
+from fontTools.ttLib.tables import otTables as ot
+from fontTools.varLib.builder import (
+    buildVarData,
+    buildVarRegion,
+    buildVarRegionList,
+    buildVarStore,
+)
+from fontTools.varLib.models import VariationModel, normalizeValue, piecewiseLinearMap
+from fontTools.varLib.varStore import VarStoreInstancer
 from markupsafe import Markup, escape
 from rich.console import Console
 from rich.markdown import Markdown
@@ -132,6 +143,9 @@ MATH = {"IBM Plex Sans": "IBM Plex Math", "Noto Sans": "Noto Sans Math"}
 NOTDEF = "Adobe NotDef"
 NOTDEF_SRC = (f"{RAW}/adobe-fonts/adobe-notdef/HEAD/AND-Regular.ttf", None)
 TOP = 40  # pairs shown in the overall ranking
+# x-height measured on a sibling: Radon is handwritten, with flicks on every flat top (~5 % above the perceptual
+# x-height); Monaspace fonts share metrics, and Radon’s round letters top out where Neon’s do
+XH_FROM = {"Monaspace Radon": "Monaspace Neon"}
 XH_OFF_MARK = 0.01  # sxHeight deviation marked in the HTML (smaller ones are rounding)
 
 CHARSETS = {
@@ -169,23 +183,68 @@ def fetch(url: str, member: str | None) -> Path:
     return path
 
 
-def fix_xheight(font: TTFont, path: Path) -> tuple[Path, float]:
-    """Copy of the font with OS/2 sxHeight set to the drawn “x” at SANS_WGHT, so CSS font-size-adjust uses the real x-height.
+def norm_wght(font: TTFont, wght: float) -> float:
+    """wght in the normalized (post-avar) coordinates MVAR regions use."""
+    ax = next(a for a in font["fvar"].axes if a.axisTag == "wght")
+    v = normalizeValue(wght, (ax.minValue, ax.defaultValue, ax.maxValue))
+    return piecewiseLinearMap(v, font["avar"].segments.get("wght", {})) if "avar" in font else v
 
-    Returns the path to serve and how far the original sxHeight was off (relative).
 
-    shortcut: one value per file, but some x-heights change with wght (Monaspace), so it's exact only near SANS_WGHT.
+def declared_xheight(font: TTFont, wght: float) -> float:
+    """The x-height browsers use for font-size-adjust: OS/2 sxHeight + MVAR xhgt delta (checked in Firefox, Chromium)."""
+    base = font["OS/2"].sxHeight  # ty: ignore[missing-attribute]
+    if "MVAR" not in font or not (rec := next((r for r in font["MVAR"].table.ValueRecord if r.ValueTag == "xhgt"), None)):
+        return base
+    inst = VarStoreInstancer(font["MVAR"].table.VarStore, font["fvar"].axes, {"wght": norm_wght(font, wght)})
+    return base + inst[rec.VarIdx]
+
+
+def set_mvar_xhgt(font: TTFont, values: dict[float, int]):
+    """Point MVAR’s xhgt record at new deltas for values (normalized wght → units), keeping the other records."""
+    tags = [a.axisTag for a in font["fvar"].axes]
+    if "MVAR" not in font:
+        font["MVAR"] = newTable("MVAR")
+        font["MVAR"].table = mvar = ot.MVAR()
+        mvar.Version, mvar.Reserved, mvar.ValueRecordSize, mvar.ValueRecord = 0x00010000, 0, 8, []
+        mvar.VarStore = buildVarStore(buildVarRegionList([], tags), [])
+    mvar, store = font["MVAR"].table, font["MVAR"].table.VarStore
+    model = VariationModel([{"wght": v} if v else {} for v in values], axisOrder=tags)
+    deltas = model.getDeltas(list(values.values()), round=round)  # [0] is the default, i.e. sxHeight
+    regions = store.VarRegionList.Region
+    first = len(regions)
+    regions += [buildVarRegion(s, tags) for s in model.supports[1:]]
+    store.VarData.append(buildVarData(range(first, len(regions)), [deltas[1:]]))
+    store.VarRegionList.RegionCount, store.VarDataCount = len(regions), len(store.VarData)
+    rec = ot.MetricsValueRecord()
+    rec.ValueTag, rec.VarIdx = "xhgt", (len(store.VarData) - 1) << 16  # an old xhgt VarData stays, unreferenced
+    mvar.ValueRecord = sorted([*(r for r in mvar.ValueRecord if r.ValueTag != "xhgt"), rec], key=lambda r: r.ValueTag)
+    mvar.ValueRecordCount = len(mvar.ValueRecord)
+
+
+def fix_xheight(font: TTFont, path: Path, xh_font: TTFont | None = None) -> tuple[Path, float]:
+    """Copy of the font whose sxHeight + MVAR xhgt match the drawn x-height along wght, for CSS font-size-adjust.
+
+    Returns the path to serve and how far the original declared x-height was off (relative) at SANS_WGHT.
+    shortcut: only the wght axis (others at default); add other axes if a font’s x-height varies with them.
     """
     upm = cast("int", font["head"].unitsPerEm)  # ty: ignore[missing-attribute]
-    lo, hi = next((a.minValue, a.maxValue) for a in font["fvar"].axes if a.axisTag == "wght")
-    xh = round(measure(font, min(max(SANS_WGHT, lo), hi))["xh"] * upm)
-    if (orig := font["OS/2"].sxHeight) == xh:  # ty: ignore[missing-attribute]
+    ax = next(a for a in font["fvar"].axes if a.axisTag == "wght")
+    at = min(max(SANS_WGHT, ax.minValue), ax.maxValue)
+    # outlines interpolate linearly between masters, so steps of 100 capture the curve well enough
+    hundreds = range(math.ceil(ax.minValue / 100) * 100, int(ax.maxValue) + 1, 100)
+    wghts = sorted({ax.minValue, ax.defaultValue, ax.maxValue, at, *hundreds})
+    drawn = {w: round(measure(font, w, xh_font=xh_font)["xh"] * upm) for w in wghts}
+    declared = {w: declared_xheight(font, w) for w in wghts}
+    patched = path.with_stem(f"{path.stem}-xh")
+    if all(round(declared[w]) == drawn[w] for w in wghts):
+        patched.unlink(missing_ok=True)  # left over from a run whose measurement disagreed
         return path, 0.0
-    font["OS/2"].sxHeight = xh  # ty: ignore[missing-attribute]
+    font["OS/2"].sxHeight = drawn[ax.defaultValue]  # ty: ignore[missing-attribute]
+    set_mvar_xhgt(font, {norm_wght(font, w): drawn[w] for w in wghts})
     buf = io.BytesIO()
     font.save(buf)
-    write_atomic(patched := path.with_stem(f"{path.stem}-xh"), buf.getvalue())  # keep the download pristine
-    return patched, orig / xh - 1
+    write_atomic(patched, buf.getvalue())  # keep the download pristine
+    return patched, declared[at] / drawn[at] - 1
 
 
 class Crossings(BasePen):
@@ -229,8 +288,13 @@ class Crossings(BasePen):
 NO_AXES: Mapping[str, float] = MappingProxyType({})
 
 
-def measure(font: TTFont, wght: float, axes: Mapping[str, float] = NO_AXES) -> dict[str, float]:
-    """Vertical metrics and “l” stem as fractions of the em, at a wght (+ other axes) location."""
+def measure(
+    font: TTFont, wght: float, axes: Mapping[str, float] = NO_AXES, *, xh_font: TTFont | None = None
+) -> dict[str, float]:
+    """Vertical metrics and “l” stem as fractions of the em, at a wght (+ other axes) location.
+
+    xh_font: measure the x-height on this font instead (at the same location), see XH_FROM.
+    """
     loc = {a.axisTag: a.defaultValue for a in font["fvar"].axes} | dict(axes) | {"wght": wght}
     gs = font.getGlyphSet(location=loc)
     cmap = font.getBestCmap() or {}
@@ -241,7 +305,10 @@ def measure(font: TTFont, wght: float, axes: Mapping[str, float] = NO_AXES) -> d
         gs[cmap[ord(c)]].draw(pen)
         return cast("tuple[int, int, int, int]", pen.bounds)
 
-    xh = bounds("x")[3]
+    if xh_font:
+        xh = measure(xh_font, wght, axes)["xh"] * upm
+    else:  # median of flat-topped letters, robust against one odd glyph (e.g. a short “z” in Maple Mono, Sono)
+        xh = statistics.median(bounds(c)[3] for c in "xzvw")
     # stem of “l” at half x-height (not “n”: Monaspace Radon’s n starts with a thin tapered stroke)
     pen = Crossings(gs, xh / 2)
     gs[cmap[ord("l")]].draw(pen)
@@ -254,14 +321,16 @@ def measure(font: TTFont, wght: float, axes: Mapping[str, float] = NO_AXES) -> d
     return m
 
 
-def match(sans: dict[str, float], font: TTFont, axes: Mapping[str, float] = NO_AXES) -> dict[str, float]:
+def match(
+    sans: dict[str, float], font: TTFont, axes: Mapping[str, float] = NO_AXES, *, xh_font: TTFont | None = None
+) -> dict[str, float]:
     """Find mono scale and wght so x-height and stem match the sans."""
     lo, hi = next((a.minValue, a.maxValue) for a in font["fvar"].axes if a.axisTag == "wght")
     # stem/x-height is scale-free; x-height itself can change with wght (e.g. Monaspace)
     target = sans["stem"] / sans["xh"]
 
     def ratio(w):
-        m = measure(font, w, axes)
+        m = measure(font, w, axes, xh_font=xh_font)
         return m["stem"] / m["xh"]
 
     if (clamped := ratio(lo) > target) or ratio(hi) < target:
@@ -271,7 +340,7 @@ def match(sans: dict[str, float], font: TTFont, axes: Mapping[str, float] = NO_A
         for _ in range(20):  # stem grows monotonically with wght
             w = (a + b) / 2
             a, b = (w, b) if ratio(w) < target else (a, w)
-    m = measure(font, w, axes)
+    m = measure(font, w, axes, xh_font=xh_font)
     scale = sans["xh"] / m["xh"]
     diffs = {k: m[k] * scale / sans[k] - 1 for k in ("cap", "asc", "desc", "stem", "adv")}
     return dict(scale=scale, wght=w, **diffs, score=sum(abs(diffs[k]) for k in ("cap", "asc", "desc", "stem")))
@@ -348,7 +417,7 @@ def report() -> Iterator[tuple[str, str | None, list[str], list[list[str]]]]:
     fonts = {name: TTFont(p) for name, p in paths.items()}
     xh_off = {}
     for name in SANSES | MONOS | FAMILY_SANSES | FAMILY_MONOS:
-        paths[name], off = fix_xheight(fonts[name], paths[name])
+        paths[name], off = fix_xheight(fonts[name], paths[name], fonts.get(XH_FROM.get(name, "")))
         if abs(off) >= XH_OFF_MARK:
             xh_off[name] = off
 
@@ -367,7 +436,7 @@ def report() -> Iterator[tuple[str, str | None, list[str], list[list[str]]]]:
     rows = []
     for s in SANSES:
         sans = measure(fonts[s], SANS_WGHT)
-        rows += [(s, m, match(sans, fonts[m])) for m in MONOS]
+        rows += [(s, m, match(sans, fonts[m], xh_font=fonts.get(XH_FROM.get(m, "")))) for m in MONOS]
     rows.sort(key=lambda r: r[2]["score"])
     top_desc = (
         "Mono scaled (size ×) to equal x-height, wght chosen to equal stem (`stem` ≠ 0 means the wght axis ran out);\n"

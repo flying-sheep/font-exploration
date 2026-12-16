@@ -77,7 +77,7 @@ pre {
 
 {% macro name(n, r) -%}
 {% if r.cut == n %}<strong>{{ n }}</strong>{% else %}{{ n }}{% endif %}
-{%- if n in xh_off %}<sup class="xh" title="x-height metadata (OS/2 sxHeight) {{ "{:+.1%}".format(xh_off[n]) }} off: needs patching for font-size-adjust">xh</sup>{% endif %}
+{%- if n in xh_off %}<sup class="xh" title="x-height metadata (OS/2 sxHeight + MVAR) {{ "{:+.1%}".format(xh_off[n]) }} off at weight {{ sans_wght }}: needs patching for font-size-adjust">xh</sup>{% endif %}
 {%- endmacro %}
 {# cut rows are keyed by the cut font: two of them can share a pair #}
 {% macro pid(s, m, r) %}{{ slug(r.cut) if r.cut else slug(s) ~ "+" ~ slug(m) }}{% endmacro %}
