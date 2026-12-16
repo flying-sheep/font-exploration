@@ -11,6 +11,7 @@ searched for the value whose (scaled) stem width equals the sans' stem at SANS_W
 Remaining mismatch is in the other vertical proportions (cap height, ascender, descender).
 """
 
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -23,6 +24,7 @@ import jinja2
 from fontTools.pens.basePen import BasePen
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont
+from markupsafe import Markup, escape
 from rich.console import Console
 from rich.markdown import Markdown
 
@@ -230,8 +232,10 @@ def match(sans: dict[str, float], font: TTFont, axes: Mapping[str, float] = NO_A
 
 
 def gaps(cov: dict[str, list[float]], s: str, m: str) -> str:
-    """Charsets the pair covers < 90 %: “no X” if absent, else “X n%”."""
-    worst = {cs: min(a, b) for cs, a, b in zip(CHARSETS, cov[s], cov[m])}
+    """Charsets the pair covers < 90 %: “no X” if absent, else “X n%”. Math per font (sans matters more)."""
+    worst = {}
+    for cs, a, b in zip(CHARSETS, cov[s], cov[m]):
+        worst |= {f"{cs} (sans)": a, f"{cs} (mono)": b} if cs == "Math" else {cs: min(a, b)}
     return ", ".join(f"no {cs}" if p == 0 else f"{cs} {p:.0f}%" for cs, p in worst.items() if p < 90)
 
 
@@ -240,7 +244,7 @@ MATCH_HEADER = ["Sans", "Mono", "size ×", "wght", "cap", "asc", "desc", "stem",
 
 def match_rows(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, list[float]]) -> list[list[str]]:
     return [
-        [s, m, f"{r['scale']:.3f}", f"{r['wght']:.0f}", *(f"{r[k]:+.1%}" for k in MATCH_HEADER[4:9]), gaps(cov, s, m)]
+        [*(f"**{n}**" if r.get("cut") == n else n for n in (s, m)), f"{r['scale']:.3f}", f"{r['wght']:.0f}", *(f"{r[k]:+.1%}" for k in MATCH_HEADER[4:9]), gaps(cov, s, m)]
         for s, m, r in rows
     ]
 
@@ -252,18 +256,28 @@ CODE = 'def f(x: int = 0) -> dict[str, list[float]]:\n    return {"Ωμέγα": 
 INTL = "Ağrı Dağı · Ærø Øresund Þingvellir · Łódź źdźbło · Съешь же ещё · Tiếng Việt · αβγ ∑∫√∞ ≤≥≠"
 
 
-def fvs(name: str, wght: float) -> str:
-    return ", ".join(f"'{k}' {v:.0f}" for k, v in (LOCATIONS.get(name, {}) | {"wght": wght}).items())
+def fvs(name: str) -> str:
+    """Non-wght axes (wght is set via font-weight, so bold etc. keep working)."""
+    return ", ".join(f"'{k}' {v:.0f}" for k, v in LOCATIONS.get(name, {}).items()) or "normal"
+
+
+def md_inline(text: str) -> Markup:
+    """The bit of markdown section descriptions use: `code` and **bold**."""
+    html = re.sub(r"`(.+?)`", r"<code>\1</code>", str(escape(text)))
+    return Markup(re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", html))
 
 
 def write_html(
-    sections: dict[str, list[tuple[str, str, dict[str, float]]]], cov: dict[str, list[float]], paths: dict[str, Path]
+    sections: dict[str, list[tuple[str, str, dict[str, float]]]],
+    descs: dict[str, str],
+    cov: dict[str, list[float]],
+    paths: dict[str, Path],
 ):
     out = Path(__file__).parent / "pairs.html"
     used = dict.fromkeys([*(n for rows in sections.values() for s, m, _ in rows for n in (s, m)), NOTDEF])
     faces = {n: urllib.parse.quote(paths[n].relative_to(out.parent).as_posix()) for n in used}
     out.write_text(TEMPLATE.render(
-        sections=sections, cov=cov, faces=faces, notdef=NOTDEF, sans_wght=SANS_WGHT,
+        sections=sections, descs={k: md_inline(v) for k, v in descs.items()}, cov=cov, faces=faces, notdef=NOTDEF, sans_wght=SANS_WGHT,
         code=CODE, intl=INTL, fvs=fvs, gaps=gaps,
     ))
     print(f"\nwrote {out}", file=sys.stderr)
@@ -290,19 +304,34 @@ def report() -> Iterator[tuple[str, str | None, list[str], list[list[str]]]]:
         sans = measure(fonts[s], SANS_WGHT)
         rows += [(s, m, match(sans, fonts[m])) for m in MONOS]
     rows.sort(key=lambda r: r[2]["score"])
+    top_desc = (
+        "Mono scaled (size ×) to equal x-height, wght chosen to equal stem (`stem` ≠ 0 means the wght axis ran out);\n"
+        "other columns are the remaining relative deviation. `adv` = avg lowercase advance (wider mono is normal).\n"
+        "`gaps` = charsets below 90 % coverage in the weaker font of the pair, Math per font (empty: all ≥ 90 %). "
+        "Sorted by |cap|+|asc|+|desc|+|stem|."
+    )
     yield (
         f"Top {TOP} pairs (sans at {SANS_WGHT})",
-        (
-            "Mono scaled (size ×) to equal x-height, wght chosen to equal stem (`stem` ≠ 0 means the wght axis ran out);\n"
-            "other columns are the remaining relative deviation. `adv` = avg lowercase advance (wider mono is normal).\n"
-            "`gaps` = charsets below 90 % coverage in the weaker font of the pair (empty: all ≥ 90 %). "
-            "Sorted by |cap|+|asc|+|desc|+|stem|."
-        ),
+        top_desc,
         MATCH_HEADER,
         match_rows(rows[:TOP], cov),
     )
     best3 = [r for s in dict.fromkeys(s for s, *_ in rows) for r in [r for r in rows if r[0] == s][:3]]
     yield "Best 3 monos per sans", None, MATCH_HEADER, match_rows(best3, cov)
+    listed = {n for s, m, _ in [*rows[:TOP], *best3] for n in (s, m)}
+    cut = [
+        (s, m, r | {"cut": name})
+        for name in [*SANSES, *MONOS]
+        if name not in listed
+        for s, m, r in [next(row for row in rows if name in row[:2])]
+    ]
+    cut_desc = "Best pair of each font that is in none of the lists above; that font in **bold**."
+    yield (
+        "Didn’t make the cut",
+        cut_desc,
+        MATCH_HEADER,
+        match_rows(cut, cov),
+    )
 
     family_rows = sorted(
         (
@@ -319,7 +348,8 @@ def report() -> Iterator[tuple[str, str | None, list[str], list[list[str]]]]:
     )
 
     write_html(
-        {f"Top {TOP} pairs": rows[:TOP], "Sans + mono families": family_rows},
+        {f"Top {TOP} pairs": rows[:TOP], "Sans + mono families": family_rows, "Didn’t make the cut": cut},
+        {f"Top {TOP} pairs": top_desc, "Didn’t make the cut": cut_desc},
         cov,
         paths | {NOTDEF: fetch(*NOTDEF_SRC)},
     )

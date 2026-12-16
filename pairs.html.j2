@@ -7,7 +7,7 @@
 <title>Sans + mono pairs</title>
 <style>
 {% for name, url in faces.items() %}
-@font-face { font-family: "{{ name }}"; src: url("{{ url }}"); }
+@font-face { font-family: "{{ name }}"; src: url("{{ url }}"); font-weight: 1 1000; }
 {% endfor %}
 :root {
   background-color: light-dark(#fff, #000);
@@ -43,11 +43,13 @@ section {
   border-top: 1px solid #ccc;
   padding: 1rem 0;
   font-family: var(--sans), "{{ notdef }}";
+  font-weight: {{ sans_wght }};
   font-variation-settings: var(--sans-fvs);
 }
 section code, section pre, .mono {
   font-family: var(--mono), "{{ notdef }}";
   font-size: calc(var(--mono-scale) * 1em);
+  font-weight: var(--mono-wght);
   font-variation-settings: var(--mono-fvs);
 }
 h3 { font-size: 1.2em; margin: 0; }
@@ -67,12 +69,13 @@ pre {
 </head>
 <body>
 
+{% macro name(n, r) %}{% if r.cut == n %}<strong>{{ n }}</strong>{% else %}{{ n }}{% endif %}{% endmacro %}
 <nav>
 {% for title, rows in sections.items() %}
 {% set j = loop.index0 %}
 <a class="group" href="#g{{ j }}">{{ title }}</a>
 {% for s, m, r in rows %}
-<a href="#g{{ j }}-{{ loop.index }}" title="{{ s }} + {{ m }}">{{ loop.index }}. {{ s }} + {{ m }}</a>
+<a href="#g{{ j }}-{{ loop.index }}" title="{{ s }} + {{ m }}">{{ loop.index }}. {{ name(s, r) }} + {{ name(m, r) }}</a>
 {% endfor %}
 {% endfor %}
 </nav>
@@ -83,12 +86,16 @@ Missing glyphs show as empty boxes (Adobe NotDef fallback).</p>
 {% set j = loop.index0 %}
 
 <h2 id="g{{ j }}">{{ title }}</h2>
+{% if title in descs %}
+<p>{{ descs[title] }}</p>
+{% endif %}
 {% for s, m, r in rows %}
 
-<section id="g{{ j }}-{{ loop.index }}" style="--sans: '{{ s }}'; --sans-fvs: {{ fvs(s, sans_wght) }}; --mono: '{{ m }}'; --mono-scale: {{ "{:.3f}".format(r.scale) }}; --mono-fvs: {{ fvs(m, r.wght) }}">
-  <h3>{{ loop.index }}. {{ s }} + {{ m }}</h3>
+<section id="g{{ j }}-{{ loop.index }}" style="--sans: '{{ s }}'; --sans-fvs: {{ fvs(s) }}; --mono: '{{ m }}'; --mono-scale: {{ "{:.3f}".format(r.scale) }}; --mono-wght: {{ "{:.0f}".format(r.wght) }}; --mono-fvs: {{ fvs(m) }}">
+  <h3>{{ loop.index }}. {{ name(s, r) }} + {{ name(m, r) }}</h3>
   <small>mono: size × {{ "{:.3f}".format(r.scale) }}, wght {{ "{:.0f}".format(r.wght) }} ·
-  {% for k in ["cap", "asc", "desc", "adv"] %}{{ k }} {{ "{:+.1%}".format(r[k]) }}{{ ", " if not loop.last }}{% endfor %}
+  {# outlier thresholds; a wider mono is normal, so adv gets more slack #}
+  {% for k, lim in {"cap": 0.05, "asc": 0.05, "desc": 0.05, "adv": 0.2}.items() %}{% set v = "{} {:+.1%}".format(k, r[k]) %}{% if r[k] | abs >= lim %}<strong>{{ v }}</strong>{% else %}{{ v }}{% endif %}{{ ", " if not loop.last }}{% endfor %}
   · gaps: {{ gaps(cov, s, m) or "none" }}</small>
   <p>Call <code>adata.obs_names_make_unique()</code> before <code>sc.pp.neighbors(adata, n_pcs=50)</code>;
   the result lands in <code>adata.obsp["distances"]</code>. Quick hamburgefonstiv HAMBURGEFONSTIV 0123456789.</p>
