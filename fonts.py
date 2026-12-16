@@ -180,7 +180,7 @@ NO_AXES: Mapping[str, float] = MappingProxyType({})
 
 
 def measure(font: TTFont, wght: float, axes: Mapping[str, float] = NO_AXES) -> dict[str, float]:
-    """Vertical metrics and lowercase stem as fractions of the em, at a wght (+ other axes) location."""
+    """Vertical metrics and “l” stem as fractions of the em, at a wght (+ other axes) location."""
     loc = {a.axisTag: a.defaultValue for a in font["fvar"].axes} | dict(axes) | {"wght": wght}
     gs = font.getGlyphSet(location=loc)
     cmap = font.getBestCmap()
@@ -192,10 +192,11 @@ def measure(font: TTFont, wght: float, axes: Mapping[str, float] = NO_AXES) -> d
         return pen.bounds
 
     xh = bounds("x")[3]
-    pen = Crossings(gs, xh / 2)  # left stem of “n” at half x-height
-    gs[cmap[ord("n")]].draw(pen)
+    # stem of “l” at half x-height (not “n”: Monaspace Radon’s n starts with a thin tapered stroke)
+    pen = Crossings(gs, xh / 2)
+    gs[cmap[ord("l")]].draw(pen)
     xs = sorted(pen.xs)
-    assert len(xs) >= 4 and len(xs) % 2 == 0, f"unexpected 'n' outline: {xs}"
+    assert len(xs) == 2, f"unexpected 'l' outline: {xs}"
     m = dict(xh=xh, cap=bounds("H")[3], asc=bounds("d")[3], desc=-bounds("p")[1], stem=xs[1] - xs[0])
     m = {k: v / upm for k, v in m.items()}
     m["adv"] = sum(gs[cmap[ord(c)]].width for c in "abcdefghijklmnopqrstuvwxyz") / 26 / upm
