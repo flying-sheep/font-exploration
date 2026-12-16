@@ -25,3 +25,5 @@ Open it from this directory, it loads fonts from `.cache/`.
   <https://github.com/be5invis/Iosevka/issues/300>
 - **Agave**: release 39 ships only Regular/Bold, <https://b.agaric.net/page/agave>
 - **DM Mono / Space Mono / Fira Mono**: static only
+- **Fira Sans** (and FiraGO): static only, so there’s no Fira family with a math companion (Fira Math 0.3.4);
+  Fira Code is variable and in the standalone monos
