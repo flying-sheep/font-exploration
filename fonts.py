@@ -251,7 +251,7 @@ def match_rows(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, lis
 
 TEMPLATE = jinja2.Environment(
     loader=jinja2.FileSystemLoader(Path(__file__).parent), autoescape=True, trim_blocks=True, lstrip_blocks=True
-).get_template("pairs.html.j2")
+).get_template("index.html.j2")
 CODE = 'def f(x: int = 0) -> dict[str, list[float]]:\n    return {"Ωμέγα": [x ** 2, x != 0, x <= 1e-3]}  # ≤ ≠ → ∑'
 INTL = "Ağrı Dağı · Ærø Øresund Þingvellir · Łódź źdźbło · Съешь же ещё · Tiếng Việt · αβγ ∑∫√∞ ≤≥≠"
 
@@ -277,7 +277,7 @@ def write_html(
     cov: dict[str, list[float]],
     paths: dict[str, Path],
 ):
-    out = Path(__file__).parent / "pairs.html"
+    out = Path(__file__).parent / "index.html"
     used = dict.fromkeys([*(n for rows in sections.values() for s, m, _ in rows for n in (s, m)), NOTDEF])
     faces = {n: urllib.parse.quote(paths[n].relative_to(out.parent).as_posix()) for n in used}
     out.write_text(TEMPLATE.render(

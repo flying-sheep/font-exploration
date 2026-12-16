@@ -10,7 +10,7 @@
   Google Sans, Ubuntu, Mona, Recursive). These are only paired within their family, not in the comparison above.
   Recursive is one file whose `MONO` axis switches between sans and mono.
 
-It also writes `pairs.html`, a specimen of the top 40 pairs and the families (prose with inline code, a code block,
+It also writes `index.html`, a specimen of the top 40 pairs and the families (prose with inline code, a code block,
 a multilingual line) rendered with the cached fonts at the matched size and weight; missing glyphs show as boxes.
 Open it from this directory, it loads fonts from `.cache/`.
 
