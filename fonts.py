@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["fonttools"]
+# dependencies = ["fonttools", "jinja2"]
 # ///
 """Rate Unicode coverage of variable sans and mono fonts and rank sans + mono pairs.
 
@@ -11,7 +11,6 @@ searched for the value whose (scaled) stem width equals the sans' stem at SANS_W
 Remaining mismatch is in the other vertical proportions (cap height, ascender, descender).
 """
 
-import html
 import sys
 import urllib.parse
 import urllib.request
@@ -20,6 +19,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 
+import jinja2
 from fontTools.pens.basePen import BasePen
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont
@@ -240,10 +240,9 @@ def match_table(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, li
         print(f"| {s} | {m} | {r['scale']:.3f} | {r['wght']:.0f} | {pct} | {gaps(cov, s, m)} |")
 
 
-SAMPLE = (
-    "Call <code>adata.obs_names_make_unique()</code> before <code>sc.pp.neighbors(adata, n_pcs=50)</code>; "
-    "the result lands in <code>adata.obsp[\"distances\"]</code>. Quick hamburgefonstiv HAMBURGEFONSTIV 0123456789."
-)
+TEMPLATE = jinja2.Environment(
+    loader=jinja2.FileSystemLoader(Path(__file__).parent), autoescape=True, trim_blocks=True, lstrip_blocks=True
+).get_template("pairs.html.j2")
 CODE = 'def f(x: int = 0) -> dict[str, list[float]]:\n    return {"Ωμέγα": [x ** 2, x != 0, x <= 1e-3]}  # ≤ ≠ → ∑'
 INTL = "Ağrı Dağı · Ærø Øresund Þingvellir · Łódź źdźbło · Съешь же ещё · Tiếng Việt · αβγ ∑∫√∞ ≤≥≠"
 
@@ -257,59 +256,12 @@ def write_html(
 ):
     out = Path(__file__).parent / "pairs.html"
     used = dict.fromkeys([*(n for rows in sections.values() for s, m, _ in rows for n in (s, m)), NOTDEF])
-    faces = "\n".join(
-        f'@font-face {{ font-family: "{n}"; src: url("{urllib.parse.quote(paths[n].relative_to(out.parent).as_posix())}"); }}' for n in used
-    )
-    cards, nav = [], []
-    for j, (title, rows) in enumerate(sections.items()):
-        cards.append(f'\n<h2 id="g{j}" style="font-family: system-ui">{html.escape(title)}</h2>')
-        nav.append(f'<a class="group" href="#g{j}">{html.escape(title)}</a>')
-        for i, (s, m, r) in enumerate(rows, 1):
-            cards.append(card(f"g{j}-{i}", i, s, m, r, cov))
-            label = f"{html.escape(s)} + {html.escape(m)}"
-            nav.append(f'<a href="#g{j}-{i}" title="{label}">{i}. {label}</a>')
-    out.write_text(f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="color-scheme" content="dark light">
-<title>Sans + mono pairs</title>
-<style>
-{faces}
-body {{ max-width: 52rem; margin: 2rem auto 2rem max(15rem, calc(50vw - 26rem)); padding: 0 1rem; font-size: 18px; line-height: 1.5; }}
-nav {{ position: fixed; inset: 0 auto 0 0; width: 13rem; overflow-y: auto; padding: 1rem 0.5rem;
-  font: 12px/1.4 system-ui; border-right: 1px solid #ccc; }}
-nav a {{ display: block; padding: 0.1rem 0.3rem; color: inherit; text-decoration: none; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; }}
-nav a:hover {{ background: light-dark(#eee, #222); }}
-nav a.group {{ font-weight: bold; margin-top: 0.8rem; }}
-section {{ border-top: 1px solid #ccc; padding: 1rem 0; }}
-h3 {{ font-size: 1.2em; margin: 0; }}
-.meta {{ font-family: system-ui; font-size: 0.75em; color: #555; margin: 0; }}
-pre {{ background: light-dark(#f4f4f4, #0b0b0b); padding: 0.5em; overflow-x: auto; }}
-</style></head><body>
-<nav>{"".join(nav)}</nav>
-<h1 style="font-family: system-ui">Sans + mono pairs</h1>
-<p style="font-family: system-ui">Sans at wght {SANS_WGHT}; mono scaled to equal x-height and weighted to equal stem width.
-Missing glyphs show as empty boxes (Adobe NotDef fallback).</p>
-{"".join(cards)}
-</body></html>
-""")
+    faces = {n: urllib.parse.quote(paths[n].relative_to(out.parent).as_posix()) for n in used}
+    out.write_text(TEMPLATE.render(
+        sections=sections, cov=cov, faces=faces, notdef=NOTDEF, sans_wght=SANS_WGHT,
+        code=CODE, intl=INTL, fvs=fvs, gaps=gaps,
+    ))
     print(f"\nwrote {out}", file=sys.stderr)
-
-
-def card(id_: str, i: int, s: str, m: str, r: dict[str, float], cov: dict[str, list[float]]) -> str:
-    mono = f"font-family: '{m}', '{NOTDEF}'; font-size: {r['scale']:.3f}em; font-variation-settings: {fvs(m, r['wght'])};"
-    stats = ", ".join(f"{k} {r[k]:+.1%}" for k in ("cap", "asc", "desc", "adv"))
-    return f"""
-<section id="{id_}" style="font-family: '{s}', '{NOTDEF}'; font-variation-settings: {fvs(s, SANS_WGHT)};">
-  <h3>{i}. {html.escape(s)} + {html.escape(m)}</h3>
-  <p class="meta">mono: size × {r['scale']:.3f}, wght {r['wght']:.0f} · {stats} · gaps: {gaps(cov, s, m) or "none"}</p>
-  <p>{SAMPLE.replace("<code>", f'<code style="{mono}">')}</p>
-  <pre style="{mono}">{html.escape(CODE)}</pre>
-  <p>{INTL}</p>
-  <p style="{mono}">{INTL}</p>
-</section>"""
 
 
 def main():
