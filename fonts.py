@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["fonttools", "jinja2"]
+# dependencies = ["fonttools", "jinja2", "rich"]
 # ///
 """Rate Unicode coverage of variable sans and mono fonts and rank sans + mono pairs.
 
@@ -15,7 +15,7 @@ import sys
 import urllib.parse
 import urllib.request
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from types import MappingProxyType
 
@@ -23,6 +23,8 @@ import jinja2
 from fontTools.pens.basePen import BasePen
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont
+from rich.console import Console
+from rich.markdown import Markdown
 
 CACHE = Path(__file__).parent / ".cache"
 SANS_WGHT = 400
@@ -233,12 +235,29 @@ def gaps(cov: dict[str, list[float]], s: str, m: str) -> str:
     return ", ".join(f"no {cs}" if p == 0 else f"{cs} {p:.0f}%" for cs, p in worst.items() if p < 90)
 
 
-def match_table(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, list[float]]):
-    print("| Sans | Mono | size × | wght | cap | asc | desc | stem | adv | gaps |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
-    for s, m, r in rows:
-        pct = " | ".join(f"{r[k]:+.1%}" for k in ("cap", "asc", "desc", "stem", "adv"))
-        print(f"| {s} | {m} | {r['scale']:.3f} | {r['wght']:.0f} | {pct} | {gaps(cov, s, m)} |")
+MATCH_HEADER = ["Sans", "Mono", "size ×", "wght", "cap", "asc", "desc", "stem", "adv", "gaps"]
+
+
+def match_rows(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, list[float]]) -> list[list[str]]:
+    return [
+        [s, m, f"{r['scale']:.3f}", f"{r['wght']:.0f}", *(f"{r[k]:+.1%}" for k in MATCH_HEADER[4:9]), gaps(cov, s, m)]
+        for s, m, r in rows
+    ]
+
+
+def emit(title: str, desc: str | None, header: list[str], rows: list[list[str]]):
+    """Print a markdown section, rendered with rich on a terminal."""
+    md = "\n".join([
+        f"## {title}\n",
+        *([f"{desc}\n"] if desc else []),
+        "| " + " | ".join(header) + " |",
+        "|---" * len(header) + "|",
+        *("| " + " | ".join(r) + " |" for r in rows),
+    ])
+    if sys.stdout.isatty():
+        Console().print(Markdown(md))
+    else:
+        print(md + "\n")
 
 
 TEMPLATE = jinja2.Environment(
@@ -265,28 +284,41 @@ def write_html(
     print(f"\nwrote {out}", file=sys.stderr)
 
 
-def main():
+def report() -> Iterator[tuple[str, str | None, list[str], list[list[str]]]]:
+    """Yield (title, description, header, rows) sections as they are ready, then write the HTML."""
     paths = {name: fetch(*src) for name, src in (SANSES | MONOS | FAMILY_SANSES | FAMILY_MONOS).items()}
     fonts = {name: TTFont(p) for name, p in paths.items()}
 
-    print("## Unicode coverage (% of chars in cmap; missing listed if ≤ 10)\n")
-    print("| Font | " + " | ".join(CHARSETS) + " |")
-    print("|---" * (len(CHARSETS) + 1) + "|")
-    cov = {}
+    cov, cov_rows = {}, []
     for name, font in fonts.items():
         cmap = font.getBestCmap()
-        cov[name], cells = [], []
+        cov[name], cells = [], [name]
         for chars in CHARSETS.values():
             missing = "".join(c for c in dict.fromkeys(chars) if ord(c) not in cmap)
             cov[name].append(pct := 100 * (1 - len(missing) / len(set(chars))))
             cells.append(f"{pct:.0f}" + (f" (−{missing})" if 0 < len(missing) <= 10 else ""))
-        print(f"| {name} | " + " | ".join(cells) + " |")
+        cov_rows.append(cells)
+    yield "Unicode coverage (% of chars in cmap; missing listed if ≤ 10)", None, ["Font", *CHARSETS], cov_rows
 
     rows = []
     for s in SANSES:
         sans = measure(fonts[s], SANS_WGHT)
         rows += [(s, m, match(sans, fonts[m])) for m in MONOS]
     rows.sort(key=lambda r: r[2]["score"])
+    yield (
+        f"Top {TOP} pairs (sans at {SANS_WGHT})",
+        (
+            "Mono scaled (size ×) to equal x-height, wght chosen to equal stem (`stem` ≠ 0 means the wght axis ran out);\n"
+            "other columns are the remaining relative deviation. `adv` = avg lowercase advance (wider mono is normal).\n"
+            "`gaps` = charsets below 90 % coverage in the weaker font of the pair (empty: all ≥ 90 %). "
+            "Sorted by |cap|+|asc|+|desc|+|stem|."
+        ),
+        MATCH_HEADER,
+        match_rows(rows[:TOP], cov),
+    )
+    best3 = [r for s in dict.fromkeys(s for s, *_ in rows) for r in [r for r in rows if r[0] == s][:3]]
+    yield "Best 3 monos per sans", None, MATCH_HEADER, match_rows(best3, cov)
+
     family_rows = sorted(
         (
             (s, m, match(measure(fonts[s], SANS_WGHT, LOCATIONS.get(s, {})), fonts[m], LOCATIONS.get(m, {})))
@@ -294,18 +326,12 @@ def main():
         ),
         key=lambda r: r[2]["score"],
     )
-
-    print(f"\n## Top {TOP} pairs (sans at {SANS_WGHT})\n")
-    print("Mono scaled (size ×) to equal x-height, wght chosen to equal stem (`stem` ≠ 0 means the wght axis ran out);")
-    print("other columns are the remaining relative deviation. `adv` = avg lowercase advance (wider mono is normal).")
-    print("`gaps` = charsets below 90 % coverage in the weaker font of the pair (empty: all ≥ 90 %). Sorted by |cap|+|asc|+|desc|+|stem|.\n")
-    match_table(rows[:TOP], cov)
-
-    print("\n## Best 3 monos per sans\n")
-    match_table([r for s in dict.fromkeys(s for s, *_ in rows) for r in [r for r in rows if r[0] == s][:3]], cov)
-
-    print("\n## Sans + mono families (designed together, not in the comparison above)\n")
-    match_table(family_rows, cov)
+    yield (
+        "Sans + mono families (designed together, not in the comparison above)",
+        None,
+        MATCH_HEADER,
+        match_rows(family_rows, cov),
+    )
 
     write_html(
         {f"Top {TOP} pairs": rows[:TOP], "Sans + mono families": family_rows},
@@ -315,4 +341,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    for section in report():
+        emit(*section)
