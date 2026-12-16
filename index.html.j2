@@ -44,7 +44,7 @@ nav a.group { font-weight: bold; margin-top: 0.8rem; }
 section {
   border-top: 1px solid #ccc;
   padding: 1rem 0;
-  font-family: var(--sans), "{{ notdef }}";
+  font-family: var(--sans), var(--math, "{{ notdef }}"), "{{ notdef }}";
   font-weight: {{ sans_wght }};
   font-variation-settings: var(--sans-fvs);
 }
@@ -98,7 +98,7 @@ Missing glyphs show as empty boxes (Adobe NotDef fallback).</p>
 {% endif %}
 {% for s, m, r in rows %}
 
-<section id="{{ pid(s, m, r) }}" style="--sans: '{{ s }}'; --sans-fvs: {{ fvs(s) }}; --mono: '{{ m }}'; --mono-scale: {{ "{:.3f}".format(r.scale) }}; --mono-wght: {{ "{:.0f}".format(r.wght) }}; --mono-fvs: {{ fvs(m) }}">
+<section id="{{ pid(s, m, r) }}" style="--sans: '{{ s }}';{% if s in math %} --math: '{{ math[s] }}';{% endif %} --sans-fvs: {{ fvs(s) }}; --mono: '{{ m }}'; --mono-scale: {{ "{:.3f}".format(r.scale) }}; --mono-wght: {{ "{:.0f}".format(r.wght) }}; --mono-fvs: {{ fvs(m) }}">
   <h3>{{ loop.index }}. {{ name(s, r) }} + {{ name(m, r) }} <a class="anchor" href="#{{ pid(s, m, r) }}">¶</a></h3>
   <small>mono: size × {{ "{:.3f}".format(r.scale) }}, wght {{ "{:.0f}".format(r.wght) }} ·
   {# outlier thresholds; a wider mono is normal, so adv gets more slack #}

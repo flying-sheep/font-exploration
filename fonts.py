@@ -10,7 +10,6 @@ Matching: the mono is scaled so its x-height equals the sans', then its wght axi
 searched for the value whose (scaled) stem width equals the sans' stem at SANS_WGHT.
 Remaining mismatch is in the other vertical proportions (cap height, ascender, descender).
 """
-
 import re
 import sys
 import urllib.parse
@@ -19,6 +18,7 @@ import zipfile
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from types import MappingProxyType
+from typing import cast
 
 import jinja2
 from fontTools.pens.basePen import BasePen
@@ -61,10 +61,8 @@ MONOS = {
 }
 SANSES = {
     "Inter": (f"{GH}/rsms/inter/releases/download/v4.1/Inter-4.1.zip", "InterVariable.ttf"),
-    "IBM Plex Sans": gf("ibmplexsans/IBMPlexSans[wdth,wght].ttf"),
     "Public Sans": gf("publicsans/PublicSans[wght].ttf"),
     "Figtree": gf("figtree/Figtree[wght].ttf"),
-    "Atkinson Hyperlegible Next": gf("atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext[wght].ttf"),
     "DM Sans": gf("dmsans/DMSans[opsz,wght].ttf"),
     "Instrument Sans": gf("instrumentsans/InstrumentSans[wdth,wght].ttf"),
     "Work Sans": gf("worksans/WorkSans[wght].ttf"),
@@ -77,6 +75,8 @@ SANSES = {
 # sans + mono designed together: shown only paired with each other, not in the cross comparison
 UBUNTU, MONA = f"{RAW}/canonical/Ubuntu-Sans", f"{RAW}/github/mona-sans/HEAD/fonts/variable"
 RECURSIVE = gf("recursive/Recursive[CASL,CRSV,MONO,slnt,wght].ttf")
+SONO = gf("sono/Sono[MONO,wght].ttf")
+PLEX = f"{RAW}/IBM/plex/HEAD/packages"
 FAMILY_SANSES = {
     "Geist": gf("geist/Geist[wght].ttf"),
     "Source Sans 3": gf("sourcesans3/SourceSans3[wght].ttf"),
@@ -88,6 +88,13 @@ FAMILY_SANSES = {
     "Ubuntu Sans": (f"{UBUNTU}-fonts/HEAD/fonts/variable/UbuntuSans%5Bwdth,wght%5D.ttf", None),
     "Mona Sans": (f"{MONA}/MonaSansVF%5Bwdth,opsz,wght%5D.ttf", None),
     "Recursive Sans": RECURSIVE,
+    "IBM Plex Sans": gf("ibmplexsans/IBMPlexSans[wdth,wght].ttf"),
+    "Atkinson Hyperlegible Next": gf("atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext[wght].ttf"),
+    "Reddit Sans": gf("redditsans/RedditSans[wght].ttf"),
+    "Chivo": gf("chivo/Chivo[wght].ttf"),
+    "Overpass": gf("overpass/Overpass[wght].ttf"),
+    "M PLUS 1": gf("mplus1/MPLUS1[wght].ttf"),
+    "Sono Sans": SONO,
 }
 FAMILY_MONOS = {
     "Geist Mono": gf("geistmono/GeistMono[wght].ttf"),
@@ -100,10 +107,25 @@ FAMILY_MONOS = {
     "Ubuntu Sans Mono": (f"{UBUNTU}-Mono-fonts/HEAD/fonts/variable/UbuntuSansMono%5Bwght%5D.ttf", None),
     "Mona Sans Mono": (f"{MONA}/MonaSansMonoVF%5Bwght%5D.ttf", None),
     "Recursive Mono": RECURSIVE,
+    "IBM Plex Mono": (f"{PLEX}/plex-mono-variable/fonts/complete/ttf/IBM%20Plex%20Mono%20Var-Roman.ttf", None),
+    "Atkinson Hyperlegible Mono": gf("atkinsonhyperlegiblemono/AtkinsonHyperlegibleMono[wght].ttf"),
+    "Reddit Mono": gf("redditmono/RedditMono[wght].ttf"),
+    "Chivo Mono": gf("chivomono/ChivoMono[wght].ttf"),
+    "Overpass Mono": gf("overpassmono/OverpassMono[wght].ttf"),
+    "M PLUS 1 Code": gf("mplus1code/MPLUS1Code[wght].ttf"),
+    "Sono Mono": SONO,
 }
 FAMILIES = dict(zip(FAMILY_SANSES, FAMILY_MONOS))
 # same file, sans or mono picked by axis
-LOCATIONS = {"Recursive Sans": {"MONO": 0}, "Recursive Mono": {"MONO": 1}}
+LOCATIONS = {
+    "Recursive Sans": {"MONO": 0}, "Recursive Mono": {"MONO": 1}, "Sono Sans": {"MONO": 0}, "Sono Mono": {"MONO": 1}
+}
+# math companions of a sans (static, coverage only): their cmap counts towards the sans’ Math charsets
+MATH_FONTS = {
+    "IBM Plex Math": (f"{PLEX}/plex-math/fonts/complete/ttf/IBMPlexMath-Regular.ttf", None),
+    "Noto Sans Math": gf("notosansmath/NotoSansMath-Regular.ttf"),
+}
+MATH = {"IBM Plex Sans": "IBM Plex Math", "Noto Sans": "Noto Sans Math"}
 # HTML fallback: draws every char as a .notdef box, so missing glyphs are obvious
 NOTDEF = "Adobe NotDef"
 NOTDEF_SRC = (f"{RAW}/adobe-fonts/adobe-notdef/HEAD/AND-Regular.ttf", None)
@@ -119,6 +141,8 @@ CHARSETS = {
     + "".join(map(chr, range(0x1EA0, 0x1EFA))),
     "Greek": "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρσςτυφχψω",
     "Math": "±×÷−≠≈≡≤≥∞∑∏√∫∂∆∇∈∉∩∪⊂⊃⊆⊇∧∨¬∀∃∅→←↔⇒⇐⇔·°′″‰∘⋅…",
+    # what a math font has beyond the basics (text fonts rarely do); not counted as a gap
+    "Math+": "∮∬∭∓∖∝∠∥⊥⊕⊗⊙⊢⊨⊤∴∵≅≃≪≫≺≻⊊⊈⟨⟩⌈⌉⌊⌋↦⟹⟸⟺ℕℤℚℝℂℵℏ𝔼𝒪𝟙",
 }
 
 
@@ -149,29 +173,29 @@ class Crossings(BasePen):
         super().__init__(glyphset)
         self.y, self.xs = y, []
 
-    def _moveTo(self, p):
-        self.start = self.cur = p
+    def _moveTo(self, pt):
+        self.start = self.cur = pt
 
-    def _lineTo(self, p):
-        (x0, y0), (x1, y1) = self.cur, p
+    def _lineTo(self, pt):
+        (x0, y0), (x1, y1) = self.cur, pt
         if (y0 <= self.y) != (y1 <= self.y):
             self.xs.append(x0 + (self.y - y0) * (x1 - x0) / (y1 - y0))
-        self.cur = p
+        self.cur = pt
 
-    def _curveToOne(self, p1, p2, p3):
+    def _curveToOne(self, pt1, pt2, pt3):
         p0 = self.cur
         for i in range(1, 33):
             t = i / 32
             self._lineTo(tuple(
                 (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t**2 * c + t**3 * d
-                for a, b, c, d in zip(p0, p1, p2, p3)
+                for a, b, c, d in zip(p0, pt1, pt2, pt3)
             ))
 
-    def _qCurveToOne(self, p1, p2):
+    def _qCurveToOne(self, pt1, pt2):
         p0 = self.cur
         for i in range(1, 33):
             t = i / 32
-            self._lineTo(tuple((1 - t) ** 2 * a + 2 * (1 - t) * t * b + t**2 * c for a, b, c in zip(p0, p1, p2)))
+            self._lineTo(tuple((1 - t) ** 2 * a + 2 * (1 - t) * t * b + t**2 * c for a, b, c in zip(p0, pt1, pt2)))
 
     def _closePath(self):
         if self.cur != self.start:
@@ -187,13 +211,13 @@ def measure(font: TTFont, wght: float, axes: Mapping[str, float] = NO_AXES) -> d
     """Vertical metrics and “l” stem as fractions of the em, at a wght (+ other axes) location."""
     loc = {a.axisTag: a.defaultValue for a in font["fvar"].axes} | dict(axes) | {"wght": wght}
     gs = font.getGlyphSet(location=loc)
-    cmap = font.getBestCmap()
-    upm = font["head"].unitsPerEm
+    cmap = font.getBestCmap() or {}
+    upm = cast("int", font["head"].unitsPerEm)  # ty: ignore[missing-attribute]
 
-    def bounds(c):
+    def bounds(c: str) -> tuple[int, int, int, int]:
         pen = BoundsPen(gs)
         gs[cmap[ord(c)]].draw(pen)
-        return pen.bounds
+        return cast("tuple[int, int, int, int]", pen.bounds)
 
     xh = bounds("x")[3]
     # stem of “l” at half x-height (not “n”: Monaspace Radon’s n starts with a thin tapered stroke)
@@ -235,6 +259,8 @@ def gaps(cov: dict[str, list[float]], s: str, m: str) -> str:
     """Charsets the pair covers < 90 %: “no X” if absent, else “X n%”. Math per font (sans matters more)."""
     worst = {}
     for cs, a, b in zip(CHARSETS, cov[s], cov[m]):
+        if cs == "Math+":
+            continue
         worst |= {f"{cs} (sans)": a, f"{cs} (mono)": b} if cs == "Math" else {cs: min(a, b)}
     return ", ".join(f"no {cs}" if p == 0 else f"{cs} {p:.0f}%" for cs, p in worst.items() if p < 90)
 
@@ -278,26 +304,27 @@ def write_html(
     paths: dict[str, Path],
 ):
     out = Path(__file__).parent / "index.html"
-    used = dict.fromkeys([*(n for rows in sections.values() for s, m, _ in rows for n in (s, m)), NOTDEF])
+    used = dict.fromkeys([*(n for rows in sections.values() for s, m, _ in rows for n in (s, m, MATH.get(s)) if n), NOTDEF])
     faces = {n: urllib.parse.quote(paths[n].relative_to(out.parent).as_posix()) for n in used}
     out.write_text(TEMPLATE.render(
         sections=sections, descs={k: md_inline(v) for k, v in descs.items()}, cov=cov, faces=faces, notdef=NOTDEF, sans_wght=SANS_WGHT,
-        code=CODE, intl=INTL, fvs=fvs, gaps=gaps, slug=slug,
+        code=CODE, intl=INTL, fvs=fvs, math=MATH, gaps=gaps, slug=slug,
     ))
     print(f"\nwrote {out}", file=sys.stderr)
 
 
 def report() -> Iterator[tuple[str, str | None, list[str], list[list[str]]]]:
     """Yield (title, description, header, rows) sections as they are ready, then write the HTML."""
-    paths = {name: fetch(*src) for name, src in (SANSES | MONOS | FAMILY_SANSES | FAMILY_MONOS).items()}
+    paths = {name: fetch(*src) for name, src in (SANSES | MONOS | FAMILY_SANSES | FAMILY_MONOS | MATH_FONTS).items()}
     fonts = {name: TTFont(p) for name, p in paths.items()}
 
     cov, cov_rows = {}, []
     for name, font in fonts.items():
-        cmap = font.getBestCmap()
-        cov[name], cells = [], [name]
-        for chars in CHARSETS.values():
-            missing = "".join(c for c in dict.fromkeys(chars) if ord(c) not in cmap)
+        cmap = font.getBestCmap() or {}
+        math_cmap = cmap | (fonts[MATH[name]].getBestCmap() or {}) if name in MATH else cmap
+        cov[name], cells = [], [f"{name} + {MATH[name]}" if name in MATH else name]
+        for cs, chars in CHARSETS.items():
+            missing = "".join(c for c in dict.fromkeys(chars) if ord(c) not in (math_cmap if cs.startswith("Math") else cmap))
             cov[name].append(pct := 100 * (1 - len(missing) / len(set(chars))))
             cells.append(f"{pct:.0f}" + (f" (−{missing})" if 0 < len(missing) <= 10 else ""))
         cov_rows.append(cells)
