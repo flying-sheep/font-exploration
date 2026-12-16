@@ -24,13 +24,9 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.2
       - run: ./fonts.py
-      # index.html loads fonts from .cache/ by relative path; the zips are only download leftovers
       - run: |
-          mkdir -p _site/.cache
-          cp index.html _site/
-          cp .cache/*.ttf _site/.cache/
+          mkdir _site
+          cp -r index.html static _site/
       - uses: actions/upload-pages-artifact@v5.0.0
-        with:
-          include-hidden-files: true  # fonts live in .cache/
       - id: deployment
         uses: actions/deploy-pages@v5.0.1

@@ -47,16 +47,18 @@ section {
   font-family: var(--sans), var(--math, "{{ notdef }}"), "{{ notdef }}";
   font-weight: {{ sans_wght }};
   font-variation-settings: var(--sans-fvs);
+  /* resolved from the sans, then inherited: every font in the section gets its x-height */
+  font-size-adjust: ex-height from-font;
 }
 section code, section pre, .mono {
   font-family: var(--mono), "{{ notdef }}";
-  font-size: calc(var(--mono-scale) * 1em);
   font-weight: var(--mono-wght);
   font-variation-settings: var(--mono-fvs);
 }
 h3 { font-size: 1.2em; margin: 0; }
 .anchor { color: #888; text-decoration: none; opacity: 0; }
 :hover > .anchor, .anchor:focus { opacity: 1; }
+.xh { font: 0.6em system-ui; color: #c60; cursor: help; margin-left: 0.15em; }
 small {
   font-family: system-ui;
   font-size: 0.75em;
@@ -73,7 +75,10 @@ pre {
 </head>
 <body>
 
-{% macro name(n, r) %}{% if r.cut == n %}<strong>{{ n }}</strong>{% else %}{{ n }}{% endif %}{% endmacro %}
+{% macro name(n, r) -%}
+{% if r.cut == n %}<strong>{{ n }}</strong>{% else %}{{ n }}{% endif %}
+{%- if n in xh_off %}<sup class="xh" title="x-height metadata (OS/2 sxHeight) {{ "{:+.1%}".format(xh_off[n]) }} off: needs patching for font-size-adjust">xh</sup>{% endif %}
+{%- endmacro %}
 {# cut rows are keyed by the cut font: two of them can share a pair #}
 {% macro pid(s, m, r) %}{{ slug(r.cut) if r.cut else slug(s) ~ "+" ~ slug(m) }}{% endmacro %}
 <nav>
@@ -88,8 +93,9 @@ pre {
 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
 </a>
 <h1>Sans + mono pairs</h1>
-<p>Sans at wght {{ sans_wght }}; mono scaled to equal x-height and weighted to equal stem width.
-Missing glyphs show as empty boxes (Adobe NotDef fallback).</p>
+<p>Sans at wght {{ sans_wght }}; mono scaled to equal x-height (<code>font-size-adjust</code>) and weighted to equal stem width.
+Missing glyphs show as empty boxes (Adobe NotDef fallback).
+<sup class="xh">xh</sup> marks fonts whose x-height metadata is wrong; they are served patched, a site using <code>font-size-adjust</code> would need the same.</p>
 {% for title, rows in sections.items() %}
 
 <h2 id="{{ slug(title) }}">{{ title }} <a class="anchor" href="#{{ slug(title) }}">§</a></h2>
@@ -98,9 +104,9 @@ Missing glyphs show as empty boxes (Adobe NotDef fallback).</p>
 {% endif %}
 {% for s, m, r in rows %}
 
-<section id="{{ pid(s, m, r) }}" style="--sans: '{{ s }}';{% if s in math %} --math: '{{ math[s] }}';{% endif %} --sans-fvs: {{ fvs(s) }}; --mono: '{{ m }}'; --mono-scale: {{ "{:.3f}".format(r.scale) }}; --mono-wght: {{ "{:.0f}".format(r.wght) }}; --mono-fvs: {{ fvs(m) }}">
+<section id="{{ pid(s, m, r) }}" style="--sans: '{{ s }}';{% if s in math %} --math: '{{ math[s] }}';{% endif %} --sans-fvs: {{ fvs(s) }}; --mono: '{{ m }}'; --mono-wght: {{ "{:.0f}".format(r.wght) }}; --mono-fvs: {{ fvs(m) }}">
   <h3>{{ loop.index }}. {{ name(s, r) }} + {{ name(m, r) }} <a class="anchor" href="#{{ pid(s, m, r) }}">¶</a></h3>
-  <small>mono: size × {{ "{:.3f}".format(r.scale) }}, wght {{ "{:.0f}".format(r.wght) }} ·
+  <small>mono: wght {{ "{:.0f}".format(r.wght) }} ·
   {# outlier thresholds; a wider mono is normal, so adv gets more slack #}
   {% for k, lim in {"cap": 0.05, "asc": 0.05, "desc": 0.05, "adv": 0.2}.items() %}{% set v = "{} {:+.1%}".format(k, r[k]) %}{% if r[k] | abs >= lim %}<strong>{{ v }}</strong>{% else %}{{ v }}{% endif %}{{ ", " if not loop.last }}{% endfor %}
   · gaps: {{ gaps(cov, s, m) or "none" }}</small>

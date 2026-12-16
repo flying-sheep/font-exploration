@@ -10,7 +10,9 @@ Matching: the mono is scaled so its x-height equals the sans', then its wght axi
 searched for the value whose (scaled) stem width equals the sans' stem at SANS_WGHT.
 Remaining mismatch is in the other vertical proportions (cap height, ascender, descender).
 """
+import io
 import re
+import shutil
 import sys
 import urllib.parse
 import urllib.request
@@ -130,6 +132,7 @@ MATH = {"IBM Plex Sans": "IBM Plex Math", "Noto Sans": "Noto Sans Math"}
 NOTDEF = "Adobe NotDef"
 NOTDEF_SRC = (f"{RAW}/adobe-fonts/adobe-notdef/HEAD/AND-Regular.ttf", None)
 TOP = 40  # pairs shown in the overall ranking
+XH_OFF_MARK = 0.01  # sxHeight deviation marked in the HTML (smaller ones are rounding)
 
 CHARSETS = {
     "Turkish": "ÇçĞğİıÖöŞşÜüÂâÎîÛû",
@@ -164,6 +167,25 @@ def fetch(url: str, member: str | None) -> Path:
     if not (path := CACHE / Path(member).name).exists():  # browsers need the bare font file
         write_atomic(path, zipfile.ZipFile(raw).read(member))
     return path
+
+
+def fix_xheight(font: TTFont, path: Path) -> tuple[Path, float]:
+    """Copy of the font with OS/2 sxHeight set to the drawn “x” at SANS_WGHT, so CSS font-size-adjust uses the real x-height.
+
+    Returns the path to serve and how far the original sxHeight was off (relative).
+
+    shortcut: one value per file, but some x-heights change with wght (Monaspace), so it's exact only near SANS_WGHT.
+    """
+    upm = cast("int", font["head"].unitsPerEm)  # ty: ignore[missing-attribute]
+    lo, hi = next((a.minValue, a.maxValue) for a in font["fvar"].axes if a.axisTag == "wght")
+    xh = round(measure(font, min(max(SANS_WGHT, lo), hi))["xh"] * upm)
+    if (orig := font["OS/2"].sxHeight) == xh:  # ty: ignore[missing-attribute]
+        return path, 0.0
+    font["OS/2"].sxHeight = xh  # ty: ignore[missing-attribute]
+    buf = io.BytesIO()
+    font.save(buf)
+    write_atomic(patched := path.with_stem(f"{path.stem}-xh"), buf.getvalue())  # keep the download pristine
+    return patched, orig / xh - 1
 
 
 class Crossings(BasePen):
@@ -302,13 +324,20 @@ def write_html(
     descs: dict[str, str],
     cov: dict[str, list[float]],
     paths: dict[str, Path],
+    xh_off: dict[str, float],
 ):
     out = Path(__file__).parent / "index.html"
     used = dict.fromkeys([*(n for rows in sections.values() for s, m, _ in rows for n in (s, m, MATH.get(s)) if n), NOTDEF])
-    faces = {n: urllib.parse.quote(paths[n].relative_to(out.parent).as_posix()) for n in used}
+    # exactly the fonts the page uses, so a deployment of index.html + static/ ships nothing else
+    static = out.parent / "static"
+    shutil.rmtree(static, ignore_errors=True)
+    static.mkdir()
+    for n in used:
+        shutil.copy(paths[n], static / paths[n].name)
+    faces = {n: urllib.parse.quote(f"static/{paths[n].name}") for n in used}
     out.write_text(TEMPLATE.render(
         sections=sections, descs={k: md_inline(v) for k, v in descs.items()}, cov=cov, faces=faces, notdef=NOTDEF, sans_wght=SANS_WGHT,
-        code=CODE, intl=INTL, fvs=fvs, math=MATH, gaps=gaps, slug=slug,
+        xh_off=xh_off, code=CODE, intl=INTL, fvs=fvs, math=MATH, gaps=gaps, slug=slug,
     ))
     print(f"\nwrote {out}", file=sys.stderr)
 
@@ -317,6 +346,11 @@ def report() -> Iterator[tuple[str, str | None, list[str], list[list[str]]]]:
     """Yield (title, description, header, rows) sections as they are ready, then write the HTML."""
     paths = {name: fetch(*src) for name, src in (SANSES | MONOS | FAMILY_SANSES | FAMILY_MONOS | MATH_FONTS).items()}
     fonts = {name: TTFont(p) for name, p in paths.items()}
+    xh_off = {}
+    for name in SANSES | MONOS | FAMILY_SANSES | FAMILY_MONOS:
+        paths[name], off = fix_xheight(fonts[name], paths[name])
+        if abs(off) >= XH_OFF_MARK:
+            xh_off[name] = off
 
     cov, cov_rows = {}, []
     for name, font in fonts.items():
@@ -383,6 +417,7 @@ def report() -> Iterator[tuple[str, str | None, list[str], list[list[str]]]]:
         {f"Top {TOP} pairs": top_desc, "Didn’t make the cut": cut_desc},
         cov,
         paths | {NOTDEF: fetch(*NOTDEF_SRC)},
+        xh_off,
     )
 
 

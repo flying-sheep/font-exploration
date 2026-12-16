@@ -1,5 +1,17 @@
 # Sans + mono font pairing
 
+Goal: a sans + mono pairing for scverse websites (API docs, blog posts with code) that fits together,
+has good Unicode support, and has some character.
+
+- **Fit** means inline `code` in a sentence doesn’t jump out: at equal x-height, the mono’s stems should match the sans’,
+  and cap height, ascender and descender should be close. The sans is judged as body text, at weight 400.
+- **Variable fonts**, one file per font: sites can use them without a build system choosing which weights to download,
+  and the matching needs arbitrary weights (e.g. mono at `wght` 437) that static fonts don’t have.
+- **Unicode**: Latin, Cyrillic, Greek and Vietnamese cover contributors’ and authors’ names
+  (East Asian contributors mostly write their names in Latin script, so CJK isn’t a priority),
+  Greek also shows up in code, and math symbols in scientific writing.
+- **Self-hostable**: open licenses (mostly OFL), so sites can serve the files themselves instead of loading them from a font CDN.
+
 `./fonts.py` (needs [uv](https://docs.astral.sh/uv/)) downloads variable fonts into `.cache/`, then prints:
 
 - Unicode coverage per font (Turkish, Nordic, Polish, Cyrillic, Vietnamese, Greek, basic and advanced math symbols).
@@ -13,8 +25,9 @@
   Recursive and Sono are one file each whose `MONO` axis switches between sans and mono.
 
 It also writes `index.html`, a specimen of the top 40 pairs and the families (prose with inline code, a code block,
-a multilingual line) rendered with the cached fonts at the matched size and weight; missing glyphs show as boxes.
-Open it from this directory, it loads fonts from `.cache/`.
+a multilingual line) rendered with the cached fonts at the matched weight, sized by CSS `font-size-adjust`. That reads x-heights from the fonts’ metadata (OS/2 `sxHeight`), which is off by up to 7 % in some fonts,
+so the specimen uses copies (`.cache/*-xh.ttf`) set to the drawn “x” at weight 400; fonts off by ≥ 1 % are marked <sup>xh</sup>; missing glyphs show as boxes.
+The fonts it uses are copied to `static/`, so `index.html` + `static/` is the whole site.
 
 ## Considered but not variable
 
