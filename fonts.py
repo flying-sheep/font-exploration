@@ -245,21 +245,6 @@ def match_rows(rows: list[tuple[str, str, dict[str, float]]], cov: dict[str, lis
     ]
 
 
-def emit(title: str, desc: str | None, header: list[str], rows: list[list[str]]):
-    """Print a markdown section, rendered with rich on a terminal."""
-    md = "\n".join([
-        f"## {title}\n",
-        *([f"{desc}\n"] if desc else []),
-        "| " + " | ".join(header) + " |",
-        "|---" * len(header) + "|",
-        *("| " + " | ".join(r) + " |" for r in rows),
-    ])
-    if sys.stdout.isatty():
-        Console().print(Markdown(md))
-    else:
-        print(md + "\n")
-
-
 TEMPLATE = jinja2.Environment(
     loader=jinja2.FileSystemLoader(Path(__file__).parent), autoescape=True, trim_blocks=True, lstrip_blocks=True
 ).get_template("pairs.html.j2")
@@ -340,6 +325,22 @@ def report() -> Iterator[tuple[str, str | None, list[str], list[list[str]]]]:
     )
 
 
+def emit(title: str, desc: str | None, header: list[str], rows: list[list[str]], *, con: Console):
+    """Print a markdown section, rendered with rich on a terminal."""
+    md = "\n".join([
+        f"## {title}\n",
+        *([f"{desc}\n"] if desc else []),
+        "| " + " | ".join(header) + " |",
+        "|---" * len(header) + "|",
+        *("| " + " | ".join(r) + " |" for r in rows),
+    ])
+    if sys.stdout.isatty():
+        con.print(Markdown(md))
+    else:
+        con.print(md + "\n", markup=False)
+
+
 if __name__ == "__main__":
+    con = Console()
     for section in report():
-        emit(*section)
+        emit(*section, con=con)
