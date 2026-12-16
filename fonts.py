@@ -267,6 +267,10 @@ def md_inline(text: str) -> Markup:
     return Markup(re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", html))
 
 
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower().replace("’", "")).strip("-")
+
+
 def write_html(
     sections: dict[str, list[tuple[str, str, dict[str, float]]]],
     descs: dict[str, str],
@@ -278,7 +282,7 @@ def write_html(
     faces = {n: urllib.parse.quote(paths[n].relative_to(out.parent).as_posix()) for n in used}
     out.write_text(TEMPLATE.render(
         sections=sections, descs={k: md_inline(v) for k, v in descs.items()}, cov=cov, faces=faces, notdef=NOTDEF, sans_wght=SANS_WGHT,
-        code=CODE, intl=INTL, fvs=fvs, gaps=gaps,
+        code=CODE, intl=INTL, fvs=fvs, gaps=gaps, slug=slug,
     ))
     print(f"\nwrote {out}", file=sys.stderr)
 

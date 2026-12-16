@@ -53,6 +53,8 @@ section code, section pre, .mono {
   font-variation-settings: var(--mono-fvs);
 }
 h3 { font-size: 1.2em; margin: 0; }
+.anchor { color: #888; text-decoration: none; opacity: 0; }
+:hover > .anchor, .anchor:focus { opacity: 1; }
 small {
   font-family: system-ui;
   font-size: 0.75em;
@@ -70,12 +72,13 @@ pre {
 <body>
 
 {% macro name(n, r) %}{% if r.cut == n %}<strong>{{ n }}</strong>{% else %}{{ n }}{% endif %}{% endmacro %}
+{# cut rows are keyed by the cut font: two of them can share a pair #}
+{% macro pid(s, m, r) %}{{ slug(r.cut) if r.cut else slug(s) ~ "+" ~ slug(m) }}{% endmacro %}
 <nav>
 {% for title, rows in sections.items() %}
-{% set j = loop.index0 %}
-<a class="group" href="#g{{ j }}">{{ title }}</a>
+<a class="group" href="#{{ slug(title) }}">{{ title }}</a>
 {% for s, m, r in rows %}
-<a href="#g{{ j }}-{{ loop.index }}" title="{{ s }} + {{ m }}">{{ loop.index }}. {{ name(s, r) }} + {{ name(m, r) }}</a>
+<a href="#{{ pid(s, m, r) }}" title="{{ s }} + {{ m }}">{{ loop.index }}. {{ name(s, r) }} + {{ name(m, r) }}</a>
 {% endfor %}
 {% endfor %}
 </nav>
@@ -83,16 +86,15 @@ pre {
 <p>Sans at wght {{ sans_wght }}; mono scaled to equal x-height and weighted to equal stem width.
 Missing glyphs show as empty boxes (Adobe NotDef fallback).</p>
 {% for title, rows in sections.items() %}
-{% set j = loop.index0 %}
 
-<h2 id="g{{ j }}">{{ title }}</h2>
+<h2 id="{{ slug(title) }}">{{ title }} <a class="anchor" href="#{{ slug(title) }}">§</a></h2>
 {% if title in descs %}
 <p>{{ descs[title] }}</p>
 {% endif %}
 {% for s, m, r in rows %}
 
-<section id="g{{ j }}-{{ loop.index }}" style="--sans: '{{ s }}'; --sans-fvs: {{ fvs(s) }}; --mono: '{{ m }}'; --mono-scale: {{ "{:.3f}".format(r.scale) }}; --mono-wght: {{ "{:.0f}".format(r.wght) }}; --mono-fvs: {{ fvs(m) }}">
-  <h3>{{ loop.index }}. {{ name(s, r) }} + {{ name(m, r) }}</h3>
+<section id="{{ pid(s, m, r) }}" style="--sans: '{{ s }}'; --sans-fvs: {{ fvs(s) }}; --mono: '{{ m }}'; --mono-scale: {{ "{:.3f}".format(r.scale) }}; --mono-wght: {{ "{:.0f}".format(r.wght) }}; --mono-fvs: {{ fvs(m) }}">
+  <h3>{{ loop.index }}. {{ name(s, r) }} + {{ name(m, r) }} <a class="anchor" href="#{{ pid(s, m, r) }}">¶</a></h3>
   <small>mono: size × {{ "{:.3f}".format(r.scale) }}, wght {{ "{:.0f}".format(r.wght) }} ·
   {# outlier thresholds; a wider mono is normal, so adv gets more slack #}
   {% for k, lim in {"cap": 0.05, "asc": 0.05, "desc": 0.05, "adv": 0.2}.items() %}{% set v = "{} {:+.1%}".format(k, r[k]) %}{% if r[k] | abs >= lim %}<strong>{{ v }}</strong>{% else %}{{ v }}{% endif %}{{ ", " if not loop.last }}{% endfor %}
